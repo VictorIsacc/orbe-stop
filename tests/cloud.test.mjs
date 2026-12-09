@@ -18,14 +18,17 @@ test('la versión publicable de reglas coincide con el esquema del cliente', asy
   assert.match(namespace.leagues.$league.matches.$room.$round['.write'], /owner.*results/);
 });
 
-test('enlace HTTPS reabrible, código en red local y WhatsApp correctamente codificado', () => {
+test('el enlace de WhatsApp abre la PWA incluso cuando se comparte desde el APK o localhost', () => {
   const code = 'a'.repeat(32);
   const invite = inviteMessage(code, 'en-linea', 'https://example.test/orbe-stop/?otra=1#nada');
   assert.equal(invite.split('\n')[0], '¿Jugamos a STOP?');
   assert.equal(inviteCode(invite.split('\n')[1]), code);
   assert.equal(inviteCode('https://example.test/orbe-stop/?liga=' + code, 'liga'), code);
   assert.match(inviteMessage(code, 'liga', 'https://example.test/orbe-stop/'), /^¿Te unes a mi liga de STOP\?/);
-  assert.match(inviteMessage(code, 'liga', 'http://127.0.0.1:8787/orbe-stop/'), /Código: a{32}$/);
+  const fromApk = inviteMessage(code, 'en-linea', 'http://127.0.0.1:8787/orbe-stop/?online=1');
+  assert.equal(fromApk, '¿Jugamos a STOP?\nhttps://victorisacc.github.io/orbe-stop/?en-linea=' + code);
+  const leagueFromApk = inviteMessage(code, 'liga', 'http://localhost:8787/orbe-stop/');
+  assert.equal(inviteCode(leagueFromApk.split('\n')[1], 'liga'), code);
   assert.equal(new URL(whatsappURL(invite)).searchParams.get('text'), invite);
 });
 

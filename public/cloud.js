@@ -4,6 +4,7 @@ import { alphabet, answers, clean, normalize, score, settings, standings } from 
 const namespace = 'stopV1';
 export const serverTime = { '.sv': 'timestamp' };
 const day = 86400000;
+const publicStopPage = 'https://victorisacc.github.io/orbe-stop/';
 const roomId = value => /^[a-f0-9]{32}$/.test(value || '');
 const roundId = value => /^(0[1-9]|1[0-9]|2[0-8])$/.test(value || '');
 const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -27,16 +28,17 @@ export function inviteCode(value, type = 'en-linea') {
   } catch { return ''; }
 }
 export function inviteMessage(code, type = 'en-linea', webAddress = globalThis.location?.href) {
+  let url = new URL(publicStopPage);
   if (webAddress) {
-    const url = new URL(webAddress);
-    if (url.protocol === 'https:') {
-      url.search = ''; url.hash = '';
-      url.searchParams.set(type, code);
-      const greeting = type === 'liga' ? '¿Te unes a mi liga de STOP?' : '¿Jugamos a STOP?';
-      return greeting + '\n' + url.href;
-    }
+    try {
+      const current = new URL(webAddress);
+      if (current.protocol === 'https:' && current.pathname === '/orbe-stop/' && !current.username && !current.password) url = current;
+    } catch { /* The published PWA remains the default. */ }
   }
-  return 'Únete desde STOP → Jugar por Internet. Código: ' + code;
+  url.search = ''; url.hash = '';
+  url.searchParams.set(type, code);
+  const greeting = type === 'liga' ? '¿Te unes a mi liga de STOP?' : '¿Jugamos a STOP?';
+  return greeting + '\n' + url.href;
 }
 export function whatsappURL(message) {
   return 'https://wa.me/?text=' + encodeURIComponent(message);

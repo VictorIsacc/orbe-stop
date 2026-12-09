@@ -31,12 +31,13 @@
 - En la etapa online pasaron once pruebas, también en el flujo de publicación, y se comprobó el APK 0.2.0 firmado. Los intentos de ejecutar el emulador quedaron bloqueados por permisos de caché y acceso de red. La prueba contra el motor real de reglas sigue pendiente.
 - La primera prueba real detectó un retraso en el móvil al enterarse de que el PC había abierto la ronda. El invitado ahora recibe el aviso de Firebase en directo, con consulta periódica de respaldo. Se dio un margen de 10 segundos antes de mostrar la letra. Queda por repetir la prueba entre ambos dispositivos.
 - La vista previa web de las invitaciones usa el título «¿Jugamos a STOP?», la imagen del icono y el nombre STOP — By Orbe Technology. Los enlaces conservan el código individual de la partida.
+- Android 0.2.2 y la web local usan la PWA publicada como dirección predeterminada al compartir por WhatsApp. Así las invitaciones de sala y liga llevan un enlace incluso cuando no hay una dirección guardada en los ajustes.
 
 ## Decisiones para retomar
 
 1. Ejecutar la prueba por TCP y el protocolo sin Internet de [la guía](docs/Guia.md). Probar con dos móviles y un PC, incluidos Android e iPhone si están disponibles.
 2. Ejecutar `tools/check-firebase-emulator.mjs` cuando el entorno lo permita y comprobar con dos clientes una sala en directo, otra con plazo y la clasificación de una liga. Las reglas ya están publicadas en Orbe STOP.
 3. Instalar el APK en un teléfono y probarlo como anfitrión con otro teléfono como invitado. Repetir con Internet desconectado y comprobar la vuelta a la sala tras cerrar y reabrir la app.
-4. Probar desde WhatsApp un enlace a una sala real y completar una ronda entre un móvil con el APK y otro con la PWA. El APK permite guardar la URL de GitHub Pages en **Jugar por Internet → Dirección pública de la PWA**.
+4. Probar desde WhatsApp un enlace a una sala real y completar una ronda entre un móvil con el APK y otro con la PWA. El APK usa por defecto la URL de GitHub Pages y permite personalizarla en **Jugar por Internet → Dirección pública de la PWA**.
 
 En carreras de tiempo, el servidor conserva la última revisión que recibió antes del cierre. Un cambio que solo permanezca en un navegador desconectado no se puede incorporar después a una ronda ya cerrada. La prueba física debe incluir la latencia de ese caso.

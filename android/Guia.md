@@ -37,6 +37,6 @@
 ## Jugar por Internet
 
 - Pulsa **Jugar por Internet** y crea una sala **En directo** o **Con plazo**. En directo, todos juegan a la vez. Con plazo, cada jugador puede entrar y entregar en cualquier momento mientras siga abierta la ronda.
-- Comparte la invitación por WhatsApp. Si la invitación contiene un código, el destinatario lo pega en **Jugar por Internet → Unirme a una partida**. Las invitaciones generadas desde una PWA pública con HTTPS pueden abrir directamente el formulario de entrada.
+- Pulsa **Compartir por WhatsApp**. La invitación incluye un enlace que abre STOP en el navegador del destinatario, con el código de la sala ya rellenado.
 - Puedes crear una **Liga** o un **Campeonato por puntos**. Al crear una partida desde la liga, sus resultados publicados se incorporan a la clasificación acumulada.
 - Desde los resultados puedes abrir WhatsApp con el resumen en texto o pulsar **Compartir imagen** y elegir WhatsApp en el selector de Android.

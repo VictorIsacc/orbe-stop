@@ -42,7 +42,7 @@ El guion usa solamente `127.0.0.1` y comprueba acceso ajeno, borradores privados
 
 ## Invitaciones y resultados
 
-- Si la PWA se sirve desde una dirección HTTPS pública, la invitación abre directamente el formulario de entrada con el código. Para generar enlaces desde el APK, entra en **Jugar por Internet → Dirección pública de la PWA** y guarda la dirección del sitio cuando se haya publicado. Hasta entonces, el APK comparte un código para pegar en STOP.
+- Las invitaciones de partida y liga abren directamente el formulario de entrada con el código. El APK y la web local usan por defecto [la PWA publicada](https://victorisacc.github.io/orbe-stop/). **Jugar por Internet → Dirección pública de la PWA** permite elegir otra dirección HTTPS si el proyecto cambia de sitio.
 - Los resultados se comparten por WhatsApp como texto. La imagen se genera en el dispositivo y se comparte mediante el selector del sistema cuando admite archivos. La web puede descargar la imagen como alternativa.
 - APK y PWA usan las mismas rutas de Firebase. Cada instalación conserva su propia identidad anónima. Borrar los datos de la app o del navegador elimina el acceso a esa identidad y a sus ligas como anfitrión.
 
