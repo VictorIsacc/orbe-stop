@@ -2,6 +2,12 @@ name: Publicar STOP en GitHub Pages
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'public/**'
+      - 'tools/stage-pages.mjs'
+      - '.github/workflows/pages.yml'
 
 permissions:
   contents: read
