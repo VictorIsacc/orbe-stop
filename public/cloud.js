@@ -80,12 +80,16 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return identityPending;
   }
-  async function access(path, method = 'GET', value) {
+  async function databaseUrl(path) {
     const who = await authenticate();
     const base = new URL(config.databaseURL);
     const url = new URL('/' + namespace + '/' + path.split('/').map(encodeURIComponent).join('/') + '.json', base);
     url.search = base.search;
     url.searchParams.set('auth', who.token);
+    return url;
+  }
+  async function access(path, method = 'GET', value) {
+    const url = await databaseUrl(path);
     if (method !== 'GET') url.searchParams.set('print', 'silent');
     if (method === 'GET') return json(url, { referrerPolicy: 'no-referrer' });
     const response = await http(url, { method, body: JSON.stringify(value), signal: AbortSignal.timeout(10000),
@@ -98,6 +102,34 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
   const roomPath = code => { check(roomId(code), 'El código de partida no es válido.'); return 'rooms/' + code; };
   const leaguePath = code => { check(roomId(code), 'El código de liga no es válido.'); return 'leagues/' + code; };
   const roundKey = index => String(index).padStart(2, '0');
+  async function watchRounds(code, onChange, signal) {
+    const url = await databaseUrl(roomPath(code) + '/rounds');
+    const response = await http(url, {
+      headers: { Accept: 'text/event-stream' }, cache: 'no-store', referrerPolicy: 'no-referrer', signal
+    });
+    check(response.ok && response.body && response.headers.get('Content-Type')?.includes('text/event-stream'),
+      'No se pudo recibir el aviso en directo de Firebase.');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let remaining = '';
+    let event = '';
+    try {
+      while (!signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const lines = (remaining + decoder.decode(value, { stream: true })).split('\n');
+        remaining = lines.pop();
+        for (const raw of lines) {
+          const line = raw.trimEnd();
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          if (line) continue;
+          if (event === 'put' || event === 'patch') onChange();
+          if (event === 'cancel' || event === 'auth_revoked') return;
+          event = '';
+        }
+      }
+    } finally { await reader.cancel().catch(() => {}); }
+  }
   function alias(name) {
     const value = clean(name, 24);
     check(value, 'Escribe tu nombre.');
@@ -155,7 +187,7 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
       const members = Object.values(state.members);
       check(members.length >= 2 && members.every(player => player.ready), 'Espera a que haya al menos dos jugadores y todos estén preparados.');
     }
-    const start = time() + 6000;
+    const start = time() + (state.meta.mode === 'live' ? 10000 : 6000);
     const letter = clean(data.letter, 1).toUpperCase();
     check(alphabet.includes(letter) && letter.length === 1, 'Introduce una letra.');
     const end = state.meta.mode === 'deferred' ? Number(data.until) : start + 1000 * Number(data.seconds);
@@ -238,5 +270,5 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return { code, meta, uid: (await authenticate()).uid, ranking: standings(results), count: results.length };
   }
-  return { createRoom, joinRoom, room, ready, schedule, submit, review, publish, linkResult, createLeague, joinLeague, league };
+  return { createRoom, joinRoom, room, watchRounds, ready, schedule, submit, review, publish, linkResult, createLeague, joinLeague, league };
 }

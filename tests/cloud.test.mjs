@@ -53,3 +53,32 @@ test('REST crea una sala, reutiliza identidad y envía STOP con la entrega en un
     'inputs/01/jugador': { values: ['Granada'], final: true, revision: 4 }, 'stops/01': 'jugador'
   });
 });
+
+test('avisa de rondas en directo al recibir eventos de Firebase, incluso divididos en varios paquetes', async () => {
+  const code = 'a'.repeat(32);
+  const controller = new AbortController();
+  const chunks = [
+    'event: put\r\ndata: {"path":"/","data":null}\r\n\r',
+    '\nevent: keep-alive\ndata: null\n\neve',
+    'nt: patch\ndata: {"path":"/","data":{"01":{}}}\n\n',
+    'event: auth_revoked\ndata: "expired"\n\nevent: put\ndata: {}\n\n'
+  ];
+  const cloud = createCloud({
+    config: { apiKey: 'fixture', projectId: 'demo-test', databaseURL: 'https://db.example.test' },
+    storage: { getItem: () => JSON.stringify({ uid: 'test', token: 'test-token', expires: Date.now() + 120000 }) },
+    http: async (target, options) => {
+      assert.equal(target.pathname, '/stopV1/rooms/' + code + '/rounds.json');
+      assert.equal(target.searchParams.get('auth'), 'test-token');
+      assert.equal(options.headers.Accept, 'text/event-stream');
+      return new Response(new ReadableStream({
+        start(stream) {
+          for (const chunk of chunks) stream.enqueue(new TextEncoder().encode(chunk));
+          stream.close();
+        }
+      }), { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } });
+    }
+  });
+  let notifications = 0;
+  await cloud.watchRounds(code, () => { notifications++; }, controller.signal);
+  assert.equal(notifications, 2);
+});

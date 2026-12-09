@@ -22,7 +22,7 @@ await guest.joinRoom(roomCode, 'Invitada');
 await guest.ready(roomCode, true);
 await assert.rejects(guest.schedule(await guest.room(roomCode), { letter: 'G', seconds: 30 }));
 await host.schedule(await host.room(roomCode), { letter: 'G', seconds: 30 });
-await new Promise(resolve => setTimeout(resolve, 6300));
+await new Promise(resolve => setTimeout(resolve, 10300));
 let hosted = await host.room(roomCode);
 const invited = await guest.room(roomCode);
 await host.submit(hosted, ['Granada']);

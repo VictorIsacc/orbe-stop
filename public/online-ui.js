@@ -6,6 +6,7 @@ export function onlineInterface(ui) {
     read, write, ranking, isOnlinePage } = ui;
   const cloud = createCloud();
   let state, leagueState, review, poll, ticker, requestInProgress, draftTimer;
+  let roundsFeed, roundsRetry, pendingRoundRefresh;
   const alias = () => box(read('online-alias', ''), { required: true, maxLength: 24 });
   const whose = () => state.meta.host === state.uid;
   const inviteAddress = () => read('online-public-pwa', '') || undefined;
@@ -16,8 +17,40 @@ export function onlineInterface(ui) {
     el('a', { href: whatsappURL(message), target: navigator.userAgent.includes('OrbeSTOPAndroid') ? '_self' : '_blank',
       rel: 'noopener noreferrer' }, 'Compartir por WhatsApp'));
 
-  function stopTimers() {
+  function clearViewTimers() {
     clearInterval(poll); clearInterval(ticker); clearTimeout(draftTimer);
+  }
+  function stopTimers() {
+    clearViewTimers();
+    clearTimeout(roundsRetry);
+    roundsFeed?.controller.abort();
+    roundsFeed = null;
+    pendingRoundRefresh = null;
+  }
+  function refreshFromRoundFeed(code) {
+    if (!isOnlinePage() || state?.code !== code) return;
+    if (requestInProgress) {
+      pendingRoundRefresh = code;
+      return;
+    }
+    void act(() => {}, () => refresh(code, true));
+  }
+  function followRounds() {
+    if (state.meta.mode !== 'live' || whose() || roundsFeed?.code === state.code) return;
+    clearTimeout(roundsRetry);
+    roundsFeed?.controller.abort();
+    const code = state.code;
+    const controller = new AbortController();
+    roundsFeed = { code, controller };
+    void cloud.watchRounds(code, () => refreshFromRoundFeed(code), controller.signal).catch(() => {})
+      .finally(() => {
+        if (roundsFeed?.controller !== controller) return;
+        roundsRetry = setTimeout(() => {
+          if (!isOnlinePage() || roundsFeed?.controller !== controller) return;
+          roundsFeed = null;
+          followRounds();
+        }, 15000);
+      });
   }
   async function act(operation, after = () => refresh()) {
     if (requestInProgress) return;
@@ -28,7 +61,12 @@ export function onlineInterface(ui) {
     } catch (error) {
       const denied = [401, 403].includes(error.status);
       notice(denied ? 'Firebase no permite esta acción. Comprueba el código, el plazo y que las reglas estén publicadas.' : error.message);
-    } finally { requestInProgress = false; }
+    } finally {
+      requestInProgress = false;
+      const code = pendingRoundRefresh;
+      pendingRoundRefresh = null;
+      if (code) refreshFromRoundFeed(code);
+    }
   }
   function show(title, detail, ...items) { page(title, detail, ...items); }
   function menu(invite = '', leagueInvite = '') {
@@ -120,7 +158,7 @@ export function onlineInterface(ui) {
     el('button', { type: 'submit' }, 'Abrir ronda'));
   }
   function renderRoom() {
-    stopTimers();
+    clearViewTimers();
     const meeting = state.meta.mode === 'deferred' ? 'Partida con plazo' : 'Partida en directo';
     const memberList = el('ul', {}, Object.values(state.members).map(player => el('li', {}, player.name + (player.ready ? ' · Preparado' : ''))));
     const invitation = invited('invitación', inviteMessage(state.code, 'en-linea', inviteAddress()));
@@ -143,6 +181,7 @@ export function onlineInterface(ui) {
     if (state.current && !state.published && state.meta.mode === 'deferred') panels.push(panel(invitation));
     if (state.ranking.length) panels.push(panel(el('h2', {}, 'Clasificación acumulada'), ranking(state.ranking)));
     show(state.meta.title, meeting + ' · Código ' + state.code, ...panels, bar(actions));
+    followRounds();
     if (!review && (!state.published || !whose())) poll = setInterval(() => {
       if (!isOnlinePage()) return stopTimers();
       if (!document.hidden && !requestInProgress) void act(() => {}, () => refresh(state.code, true));

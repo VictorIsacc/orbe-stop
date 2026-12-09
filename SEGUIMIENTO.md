@@ -11,7 +11,7 @@
 | Contenido del juego | 21 categorías, categorías personalizadas, configuración favorita y banco original de ejemplos. Vocabulario ampliado pendiente. |
 | Interfaz | Juego, tema claro y oscuro, escala de texto, avisos sonoros, historial, estadísticas, exportación JSON y guías integradas. |
 | PWA | Manifiesto, iconos, service worker y recursos de instalación incluidos. Instalación real en PC, Android e iPhone pendiente de validar. |
-| Firebase Spark | El propietario creó Orbe STOP en Spark y habilitó autenticación anónima. La aplicación integra su configuración web, el transporte REST y el archivo de reglas. Pendiente la publicación en la consola y la prueba real en la base de datos. |
+| Firebase Spark | El propietario creó Orbe STOP en Spark, habilitó autenticación anónima y publicó las reglas. Se verificó que el bloque de STOP sigue visible tras recargar la consola. Pendiente una partida real contra la base de datos. |
 | Partidas por Internet | Sala privada en directo o con plazo, revisión del anfitrión, STOP en directo y clasificación acumulada. APK y PWA comparten el cliente. Pendiente comprobar dos dispositivos contra Firebase. |
 | Ligas y campeonatos | Agrupaciones permanentes por invitación y tabla acumulada basada en resultados publicados. Campeonatos por puntos. Eliminatorias pendientes. |
 | WhatsApp | Invitaciones y resultados de texto. Imagen por el selector de Android o de un navegador compatible, con descarga en la web como alternativa. El enlace directo de invitación requiere una PWA pública HTTPS. |
@@ -29,11 +29,12 @@
 - El motor empaquetado para Android pasó las pruebas de creación, privacidad, STOP y recuperación de sesión. El paquete se compiló con el SDK 35 y se comprobó su firma.
 - Se leyó el paquete de recursos desde el APK 0.1.1 firmado con el mismo lector que usa la aplicación. El servidor HTTP y las ocho pruebas del proyecto también pasaron. Esta comprobación no reproduce el arranque de Android en un teléfono.
 - En la etapa online pasaron once pruebas, también en el flujo de publicación, y se comprobó el APK 0.2.0 firmado. Los intentos de ejecutar el emulador quedaron bloqueados por permisos de caché y acceso de red. La prueba contra el motor real de reglas sigue pendiente.
+- La primera prueba real detectó un retraso en el móvil al enterarse de que el PC había abierto la ronda. El invitado ahora recibe el aviso de Firebase en directo, con consulta periódica de respaldo. Se dio un margen de 10 segundos antes de mostrar la letra. Queda por repetir la prueba entre ambos dispositivos.
 
 ## Decisiones para retomar
 
 1. Ejecutar la prueba por TCP y el protocolo sin Internet de [la guía](docs/Guia.md). Probar con dos móviles y un PC, incluidos Android e iPhone si están disponibles.
-2. Ejecutar `tools/check-firebase-emulator.mjs`, publicar las reglas en Orbe STOP tras revisarlas y comprobar con dos clientes una sala en directo, otra con plazo y la clasificación de una liga. El proyecto de producción queda a cargo del propietario.
+2. Ejecutar `tools/check-firebase-emulator.mjs` cuando el entorno lo permita y comprobar con dos clientes una sala en directo, otra con plazo y la clasificación de una liga. Las reglas ya están publicadas en Orbe STOP.
 3. Instalar el APK en un teléfono y probarlo como anfitrión con otro teléfono como invitado. Repetir con Internet desconectado y comprobar la vuelta a la sala tras cerrar y reabrir la app.
 4. Probar desde WhatsApp un enlace a una sala real y completar una ronda entre un móvil con el APK y otro con la PWA. El APK permite guardar la URL de GitHub Pages en **Jugar por Internet → Dirección pública de la PWA**.
 
