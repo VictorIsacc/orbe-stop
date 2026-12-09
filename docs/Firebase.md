@@ -1,0 +1,60 @@
+# Orbe STOP en Firebase Spark
+
+Configuración del proyecto dedicado `orbe-stop`, con Realtime Database en Bélgica (`europe-west1`) y acceso anónimo. La aplicación usa las API REST de Authentication y Realtime Database. No requiere Cloud Functions, Cloud Storage, facturación ni servicios de pago. La configuración web aportada se integró en el cliente, sin claves administrativas.
+
+## Reglas que debes pegar
+
+1. Abre [Realtime Database → Reglas de Orbe STOP](https://console.firebase.google.com/project/orbe-stop/database/orbe-stop-default-rtdb/rules).
+2. Abre [database.rules.json](../database.rules.json) y copia el JSON completo, incluidas las llaves exteriores. Antes de reemplazar las reglas guarda una copia de lo que ya hay en la consola de **Orbe STOP**.
+3. Pega el JSON en el editor. Revisa primero que Firebase lo acepte y prueba los permisos en el emulador si lo tienes disponible. Pulsa **Publicar** cuando quieras habilitar las pruebas. STOP ha preparado el archivo localmente y la publicación corresponde al propietario del proyecto.
+4. Abre **Jugar por Internet** y prueba desde dos navegadores o dispositivos distintos. Selecciona una sala en directo, únete con la invitación y revisa y publica una ronda. Después prueba una sala con plazo y una partida vinculada a una liga.
+
+## Qué protege el código
+
+| Ruta | Permiso |
+| --- | --- |
+| `stopV1/rooms/{código}/meta` | La sala solo se consulta cuando se pertenece a ella. Su anfitrión original queda fijado al crearse. |
+| `members` | El alta exige conocer un código aleatorio de 128 bits. Cada participante solo puede crear o actualizar su propia ficha dentro de las condiciones de la sala. El alta en directo se cierra al comenzar la primera ronda. |
+| `rounds` y `stops` | El anfitrión abre las rondas. Firebase compara el plazo con su reloj. STOP anticipado exige que el participante entregue y complete todas las categorías en la misma escritura. |
+| `inputs` | Cada jugador ve sus propias respuestas. El anfitrión ve todas solo después del cierre. Una entrega final, un STOP o el vencimiento impiden cambios. |
+| `results` | Solo el anfitrión puede publicar un resultado, una sola vez por ronda y tras el cierre. Los miembros autorizados pueden leerlo. |
+| `leagues` | Los miembros con la invitación ven la liga. Su propietario enlaza resultados publicados de las partidas de esa liga. La clasificación suma esas rondas por UID. |
+
+El código de invitación concede el acceso a la sala o liga. El propietario del código puede compartirlo y cualquier usuario que lo reciba puede unirse mientras la sala acepte altas. En modo con plazo se admiten altas mientras la sala siga activa. El anfitrión conserva la autoridad sobre la corrección y las puntuaciones. Un campeonato usa clasificación por puntos. El formato de eliminatorias queda pendiente.
+
+Las salas caducan para nuevas escrituras de juego como máximo en 31 días. La caducidad deja disponibles los resultados ya publicados. Firebase Spark no borra automáticamente los datos por esa fecha. Desde la consola del proyecto podrás eliminar salas antiguas cuando proceda, conservando las que estén vinculadas a una clasificación permanente.
+
+## Probar las reglas localmente
+
+En un equipo con Firebase CLI y Java compatible, desde `orbe-stop` ejecuta:
+
+```powershell
+firebase emulators:start --only auth,database --project demo-orbe-stop
+```
+
+En otra consola:
+
+```powershell
+node tools/check-firebase-emulator.mjs
+```
+
+El guion usa solamente `127.0.0.1` y comprueba acceso ajeno, borradores privados, STOP, publicación única y clasificación. `node --test` incluye pruebas sin red del contrato REST y de la generación del fichero. Estas pruebas de contrato no sustituyen al motor de reglas de Firebase.
+
+## Invitaciones y resultados
+
+- Si la PWA se sirve desde una dirección HTTPS pública, la invitación abre directamente el formulario de entrada con el código. Para generar enlaces desde el APK, entra en **Jugar por Internet → Dirección pública de la PWA** y guarda la dirección del sitio cuando se haya publicado. Hasta entonces, el APK comparte un código para pegar en STOP.
+- Los resultados se comparten por WhatsApp como texto. La imagen se genera en el dispositivo y se comparte mediante el selector del sistema cuando admite archivos. La web puede descargar la imagen como alternativa.
+- APK y PWA usan las mismas rutas de Firebase. Cada instalación conserva su propia identidad anónima. Borrar los datos de la app o del navegador elimina el acceso a esa identidad y a sus ligas como anfitrión.
+
+## Publicación en GitHub Pages
+
+El repositorio dedicado se llama `orbe-stop`, para que su dirección conserve el alcance `/orbe-stop/`. El flujo manual **Publicar STOP en GitHub Pages** comprueba el proyecto y publica los contenidos públicos de la web. En el repositorio, selecciona **Settings → Pages → Source → GitHub Actions**. Ejecuta el flujo y espera hasta que indique la URL publicada. El APK, los datos de salas, las credenciales de firma y los archivos internos del servidor quedan fuera del sitio.
+
+Cuando la web responda, prueba un enlace `?en-linea=<código>` en una pestaña independiente. Debe mostrar el formulario de entrada, con el código ya rellenado. La prueba requiere una sala abierta y las reglas de Firebase publicadas para completar el acceso.
+
+Fuentes oficiales:
+
+- [Reglas de Realtime Database](https://firebase.google.com/docs/reference/security/database)
+- [Authentication por REST](https://firebase.google.com/docs/reference/rest/auth)
+- [Firebase Local Emulator Suite](https://firebase.google.com/docs/rules/emulator-setup)
+- [Límites de Realtime Database](https://firebase.google.com/docs/database/usage/limits)

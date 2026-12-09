@@ -1,0 +1,42 @@
+// Run only with Firebase Local Emulator Suite. Records use a fresh, random room on every run.
+import assert from 'node:assert/strict';
+import { createCloud } from '../public/cloud.js';
+
+const namespace = 'demo-orbe-stop-default-rtdb';
+const config = { apiKey: 'demo-orbe-stop', projectId: 'demo-orbe-stop', databaseURL: 'http://127.0.0.1:9000/?ns=' + namespace };
+const identityBase = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1';
+const makeStorage = () => {
+  const values = new Map();
+  return { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+};
+const hostStore = makeStorage();
+const guestStore = makeStorage();
+const host = createCloud({ config, identityBase, storage: hostStore });
+const guest = createCloud({ config, identityBase, storage: guestStore });
+const unauthorized = createCloud({ config, identityBase, storage: makeStorage() });
+const leagueCode = await host.createLeague({ name: 'Anfitrión', title: 'Prueba', kind: 'league' });
+await guest.joinLeague(leagueCode, 'Invitada');
+const roomCode = await host.createRoom({ name: 'Anfitrión', title: 'Prueba en directo', categories: ['Ciudad'], league: leagueCode });
+await assert.rejects(unauthorized.room(roomCode));
+await guest.joinRoom(roomCode, 'Invitada');
+await guest.ready(roomCode, true);
+await assert.rejects(guest.schedule(await guest.room(roomCode), { letter: 'G', seconds: 30 }));
+await host.schedule(await host.room(roomCode), { letter: 'G', seconds: 30 });
+await new Promise(resolve => setTimeout(resolve, 6300));
+let hosted = await host.room(roomCode);
+const invited = await guest.room(roomCode);
+await host.submit(hosted, ['Granada']);
+await assert.rejects(host.review(hosted));
+await assert.rejects(guest.review(invited));
+await assert.rejects(guest.submit(invited, [''], { stop: true }));
+await guest.submit(invited, ['Granada'], { stop: true });
+hosted = await host.room(roomCode);
+const correction = await host.review(hosted);
+await assert.rejects(guest.publish(invited, correction));
+await assert.rejects(host.submit(hosted, ['Guadix'], { final: true }));
+await host.publish(hosted, correction);
+await assert.rejects(host.publish(hosted, correction));
+const results = await guest.room(roomCode);
+assert.deepEqual(results.ranking.map(row => row.total), [5, 5]);
+assert.deepEqual((await guest.league(leagueCode)).ranking.map(row => row.total), [5, 5]);
+console.log('Permisos, STOP atómico y clasificación comprobados en Firebase Emulator.');

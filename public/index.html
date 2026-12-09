@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es-ES">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14191f">
+  <meta name="description" content="Juega a STOP con amigos en tu red wifi o practica en solitario.">
+  <meta property="og:title" content="STOP — By Orbe Technology">
+  <meta property="og:description" content="Una letra. Varias categorías. ¿Cuántas palabras puedes encontrar?">
+  <meta property="og:image" content="./assets/share.png">
+  <link rel="icon" href="./assets/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/apple-touch.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <title>STOP — By Orbe Technology</title>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <button class="brand plain" id="home" aria-label="Volver al menú">
+      <img src="./assets/logo.svg" alt="" width="42" height="42">
+      <span><strong>STOP</strong><small>By Orbe Technology</small></span>
+    </button>
+    <div class="top-actions">
+      <button id="theme" class="secondary" type="button" aria-label="Cambiar tema">◐</button>
+      <button id="settings" class="secondary" type="button">Ajustes</button>
+    </div>
+  </header>
+  <div id="notice" role="status" hidden></div>
+  <main id="main"></main>
+  <dialog id="dialog"></dialog>
+  <noscript>Activa JavaScript para jugar a STOP.</noscript>
+</body>
+</html>

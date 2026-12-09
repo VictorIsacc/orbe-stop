@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { createCloud, inviteCode, inviteMessage, whatsappURL } from '../public/cloud.js';
+import { rules } from '../tools/firebase-rules.mjs';
+
+test('la versión publicable de reglas coincide con el esquema del cliente', async () => {
+  const generated = JSON.parse(await readFile(new URL('../database.rules.json', import.meta.url), 'utf8'));
+  assert.deepEqual(generated, rules);
+  const namespace = generated.rules.stopV1;
+  assert.equal(generated.rules['.read'], false);
+  assert.equal(generated.rules['.write'], false);
+  const room = namespace.rooms.$room;
+  assert.match(room.inputs.$round['.read'], /host.*now >= .*ends/);
+  assert.match(room.inputs.$round.$uid['.write'], /\$uid == auth\.uid.*now < .*ends.*final/);
+  assert.match(room.stops.$round['.write'], /newData\.parent\(\)\.parent\(\).*values\/20/);
+  assert.match(room.results.$round['.write'], /host.*!data\.exists\(\)/);
+  assert.match(namespace.leagues.$league.matches.$room.$round['.write'], /owner.*results/);
+});
+
+test('enlace HTTPS reabrible, código en red local y WhatsApp correctamente codificado', () => {
+  const code = 'a'.repeat(32);
+  const invite = inviteMessage(code, 'en-linea', 'https://example.test/orbe-stop/?otra=1#nada');
+  assert.equal(inviteCode(invite.split('\n')[1]), code);
+  assert.equal(inviteCode('https://example.test/orbe-stop/?liga=' + code, 'liga'), code);
+  assert.match(inviteMessage(code, 'liga', 'http://127.0.0.1:8787/orbe-stop/'), /Código: a{32}$/);
+  assert.equal(new URL(whatsappURL(invite)).searchParams.get('text'), invite);
+});
+
+test('REST crea una sala, reutiliza identidad y envía STOP con la entrega en una sola escritura', async () => {
+  const requests = [];
+  const storage = new Map();
+  const persisted = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) };
+  const time = () => Date.UTC(2026, 11, 9);
+  const cloud = createCloud({ config: { apiKey: 'fixture', projectId: 'demo-test', databaseURL: 'https://db.example.test' },
+    storage: persisted, time, http: async (target, options) => {
+      const url = new URL(target);
+      requests.push({ url, options });
+      if (url.pathname.endsWith('accounts:signUp')) return Response.json({ localId: 'jugador', idToken: 'token', refreshToken: 'refresh', expiresIn: '3600' });
+      return new Response(null, { status: 204 });
+    } });
+  const code = await cloud.createRoom({ name: 'Víctor', title: 'STOP', categories: ['Ciudad'] });
+  const creation = JSON.parse(requests[1].options.body);
+  assert.deepEqual(creation['members/jugador'], { name: 'Víctor', joinedAt: { '.sv': 'timestamp' }, ready: true });
+  assert.equal(requests[1].url.searchParams.get('auth'), 'token');
+  assert.equal(code.length, 32);
+  const state = { code, uid: 'jugador', current: '01', meta: creation.meta, own: { revision: 3 } };
+  await assert.rejects(cloud.submit(state, [' '], { stop: true }), /Completa/);
+  await cloud.submit(state, ['Granada'], { stop: true });
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].options.method, 'PATCH');
+  assert.deepEqual(JSON.parse(requests[2].options.body), {
+    'inputs/01/jugador': { values: ['Granada'], final: true, revision: 4 }, 'stops/01': 'jugador'
+  });
+});

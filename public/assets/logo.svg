@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <path fill="#851e1c" d="M153 14h206l139 139v206L359 498H153L14 359V153z"/>
+  <path fill="#c3342e" stroke="#fff1d4" stroke-width="12" d="M163 32h186l131 131v186L349 480H163L32 349V163z"/>
+  <path fill="#fff1d4" d="M156 162h200v8H156z"/>
+  <text x="256" y="291" fill="#fff8eb" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="122" textLength="359" lengthAdjust="spacingAndGlyphs">STOP</text>
+  <text x="256" y="345" fill="#ffe1a0" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="27">By Orbe Technology</text>
+</svg>

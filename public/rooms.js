@@ -1,0 +1,171 @@
+import { alphabet, answers, clean, normalize, roundClosed, score, settings, standings } from './game.js';
+
+const ttl = 24 * 60 * 60 * 1000;
+const randomHex = size => Array.from(crypto.getRandomValues(new Uint8Array(size)), byte => byte.toString(16).padStart(2, '0')).join('');
+const id = () => randomHex(9);
+const secret = () => randomHex(32);
+function requireThat(condition, message, status = 400) {
+  if (!condition) throw Object.assign(new Error(message), { status });
+}
+const participants = room => room.members.filter(player => player.plays);
+const current = room => room.round;
+
+export function createRooms({ initial = [], save = () => {}, clock = Date.now, choose = length => Math.floor(Math.random() * length) } = {}) {
+  const rooms = new Map(initial.map(room => [room.code, room]));
+  function persist() { save([...rooms.values()]); }
+  function tick(now = clock()) {
+    let changed = false;
+    for (const [code, room] of rooms) {
+      if (now - room.updated > ttl) {
+        rooms.delete(code);
+        changed = true;
+      } else if (room.phase === 'round' && roundClosed(room.round, now)) {
+        room.phase = 'review';
+        room.updated = now;
+        changed = true;
+      }
+    }
+    if (changed) persist();
+  }
+  function view(room, player, now) {
+    player.seen = now;
+    const round = current(room);
+    return {
+      code: room.code, config: room.config, phase: room.phase, now, solo: room.solo,
+      me: { id: player.id, host: player.host, plays: player.plays },
+      members: room.members.map(({ id, name, host, plays, ready, seen }) =>
+        ({ id, name, host, plays, ready, online: now - seen < 5000 })),
+      round: round && { id: round.id, number: round.number, letter: round.letter, starts: round.starts, deadline: round.deadline },
+      own: round?.entries[player.id] || null,
+      review: room.phase === 'review' && player.host ? score(room.config, round) : null,
+      results: room.results, ranking: standings(room.results),
+      canTiebreak: room.phase === 'finished' && !room.tiebreak && tied(room)
+    };
+  }
+  function tied(room) {
+    const [first, second] = standings(room.results);
+    return !!second && first.total === second.total;
+  }
+  function next(room, now) {
+    const pool = [...room.config.letters].filter(letter => room.config.repeat || !room.used.includes(letter));
+    const remaining = pool.length ? pool : [...alphabet].filter(letter => !room.used.includes(letter));
+    const available = remaining.length ? remaining : [...room.config.letters];
+    const letter = available[choose(available.length)];
+    room.used.push(letter);
+    const starts = now + 4200;
+    room.round = {
+      id: id(), number: room.results.length + 1, letter, starts, deadline: starts + room.config.seconds * 1000,
+      players: participants(room).map(({ id, name }) => ({ id, name })), entries: {}, edits: {}
+    };
+    room.phase = 'round';
+  }
+  function member(room, input, host = false) {
+    const name = clean(input.name, 24);
+    requireThat(name, 'Escribe tu nombre.');
+    requireThat(!room.members.some(other => normalize(other.name) === normalize(name)), 'Ya hay un jugador con ese nombre.');
+    const player = { id: id(), token: secret(), name, host, plays: !host || room.config.hostPlays, ready: host, seen: clock() };
+    room.members.push(player);
+    return player;
+  }
+  function perform(input, token) {
+    requireThat(input && typeof input === 'object', 'Solicitud incorrecta.');
+    const now = clock();
+    tick(now);
+    let room = rooms.get(clean(input.code, 20).toUpperCase());
+    let player;
+    if (input.action === 'create') {
+      requireThat(rooms.size < 100, 'El servidor tiene demasiadas salas abiertas.', 503);
+      const config = settings(input.config ?? {});
+      requireThat(config.repeat || config.letters.length >= config.rounds, 'Incluye al menos una letra por ronda o permite repetir letras.');
+      const solo = input.solo === true;
+      if (solo) config.hostPlays = true;
+      requireThat(solo || config.max >= 2, 'Una partida multijugador admite un mínimo de dos plazas.');
+      let code;
+      do { code = randomHex(5).toUpperCase(); } while (rooms.has(code));
+      room = { code, config, solo, phase: 'lobby', members: [], results: [], used: [], round: null, updated: now };
+      player = member(room, input, true);
+      rooms.set(code, room);
+    } else {
+      requireThat(room, 'No se encuentra la sala. Comprueba el código o pide un enlace nuevo.', 404);
+      player = room.members.find(other => other.token === token);
+      if (input.action === 'join' && !player) {
+        requireThat(room.phase === 'lobby', 'La partida ya ha empezado.');
+        requireThat(participants(room).length < room.config.max, 'La sala está llena.');
+        player = member(room, input);
+      }
+      requireThat(player, 'La sesión ya no está disponible en este dispositivo.', 403);
+    }
+    const round = current(room);
+    switch (input.action) {
+      case 'create':
+      case 'join': break;
+      case 'state': return { state: view(room, player, now) };
+      case 'ready':
+        requireThat(room.phase === 'lobby', 'La sala de espera está cerrada.');
+        player.ready = input.ready === true;
+        break;
+      case 'start':
+        requireThat(player.host && room.phase === 'lobby', 'Solo puede empezar el anfitrión desde la sala de espera.', 403);
+        requireThat(participants(room).length >= (room.solo ? 1 : 2), 'Todavía faltan jugadores.');
+        requireThat(participants(room).every(other => other.ready && now - other.seen < 5000), 'Espera a que todos los jugadores estén conectados y preparados.');
+        next(room, now);
+        break;
+      case 'draft':
+      case 'submit':
+      case 'stop': {
+        requireThat(room.phase === 'round' && now >= round.starts && !roundClosed(round, now)
+          && player.plays && input.round === round.id, 'La ronda no admite respuestas en este momento.', 409);
+        const previous = round.entries[player.id];
+        const revision = input.revision;
+        requireThat(Number.isSafeInteger(revision) && revision > 0, 'Revisión incorrecta.');
+        if (previous?.final || revision <= (previous?.revision || 0)) {
+          requireThat(input.action !== 'stop', 'La entrega ya está bloqueada.', 409);
+          break;
+        }
+        const values = answers(input.values, room.config.categories.length);
+        if (input.action === 'stop') requireThat(room.config.early && values.every(Boolean), 'Completa todas las categorías para pulsar STOP.');
+        round.entries[player.id] = { values, revision, final: input.action !== 'draft' };
+        if (input.action === 'stop') {
+          round.deadline = now;
+          room.phase = 'review';
+        }
+        break;
+      }
+      case 'edit': {
+        requireThat(player.host && room.phase === 'review' && input.round === round.id, 'La revisión no está disponible.', 403);
+        requireThat(round.players.some(other => other.id === input.player) && Number.isInteger(input.index)
+          && input.index >= 0 && input.index < room.config.categories.length, 'Respuesta desconocida.');
+        const edit = { value: clean(input.value), group: clean(input.group), reason: clean(input.reason, 160), valid: input.valid === true };
+        if (input.points != null) {
+          requireThat(Number.isInteger(input.points) && input.points >= 0 && input.points <= 100 && edit.reason, 'Indica de 0 a 100 puntos y justifica el cambio.');
+          edit.points = input.points;
+        }
+        if (edit.value && !edit.valid) requireThat(edit.reason, 'Indica el motivo de la invalidación.');
+        (round.edits[input.player] ??= {})[input.index] = edit;
+        break;
+      }
+      case 'publish': {
+        requireThat(player.host && room.phase === 'review' && input.round === round.id, 'Los resultados ya se han publicado o la revisión no está disponible.', 409);
+        const rows = score(room.config, round);
+        if (room.config.correction === 'manual') {
+          requireThat(!rows.some(row => row.cells.some(cell => cell.pending)), 'Valida las respuestas pendientes antes de publicar.');
+        }
+        for (const row of rows) for (const cell of row.cells) cell.pending = false;
+        room.results.push({ id: round.id, number: round.number, letter: round.letter, categories: room.config.categories, rows });
+        room.phase = room.results.length >= room.config.rounds ? 'finished' : 'results';
+        break;
+      }
+      case 'next':
+        requireThat(player.host && (room.phase === 'results' || room.phase === 'finished' && !room.tiebreak && tied(room)), 'No se puede iniciar otra ronda.', 403);
+        if (room.phase === 'finished') room.tiebreak = true;
+        next(room, now);
+        break;
+      default: requireThat(false, 'Acción desconocida.');
+    }
+    room.updated = now;
+    const state = view(room, player, now);
+    persist();
+    return { state, ...(['create', 'join'].includes(input.action) ? { token: player.token } : {}) };
+  }
+  return { perform, tick };
+}

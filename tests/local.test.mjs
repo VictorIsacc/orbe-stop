@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { makeServer } from '../server/index.mjs';
+import { normalize } from '../public/game.js';
+import { matrix } from '../public/qr.js';
+
+async function boot(options) {
+  const server = await makeServer({ directory: null, network: () => [], ...options });
+  if (process.env.ORBE_STOP_TEST_TCP === '1') {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return { origin: 'http://127.0.0.1:' + server.address().port, fetch: globalThis.fetch,
+      close: () => new Promise(resolve => server.close(resolve)) };
+  }
+  // Executes the production HTTP handler in environments that disable TCP sockets.
+  const origin = 'http://127.0.0.1:8787';
+  server.address = () => ({ port: 8787 });
+  const request = (url, options = {}) => new Promise(resolve => {
+    const target = new URL(url);
+    const req = {
+      method: options.method || 'GET', url: target.pathname + target.search,
+      headers: { host: target.host, ...Object.fromEntries(new Headers(options.headers)) },
+      socket: { remoteAddress: '127.0.0.1' },
+      async *[Symbol.asyncIterator]() { if (options.body) yield options.body; }
+    };
+    const headers = new Headers();
+    const res = {
+      status: 200, headersSent: false,
+      setHeader(name, value) { headers.set(name, value); },
+      writeHead(status, extra) {
+        this.status = status;
+        this.headersSent = true;
+        for (const [name, value] of Object.entries(extra)) headers.set(name, value);
+      },
+      end(body) { resolve(new Response(body, { status: this.status, headers })); }
+    };
+    server.emit('request', req, res);
+  });
+  return { origin, fetch: request, close: async () => { server.emit('close'); } };
+}
+function requester({ origin, fetch }, code, token) {
+  return async (action, data = {}, status = 200) => {
+    const result = await fetch(origin + '/orbe-stop/api/room', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
+      body: JSON.stringify({ action, code, ...data })
+    });
+    const body = await result.json();
+    assert.equal(result.status, status, JSON.stringify(body));
+    return body;
+  };
+}
+
+test('normaliza mayúsculas, tildes y espacios preservando la ñ', () => {
+  assert.equal(normalize('  PÍÑA   Madurá '), 'piña madura');
+  assert.notEqual(normalize('caña'), normalize('cana'));
+});
+test('genera una matriz QR que admite enlaces locales e ignora textos demasiado largos', () => {
+  const grid = matrix('http://192.168.1.12:8787/orbe-stop/?sala=0123456789');
+  assert.equal(grid.length, 37);
+  assert(grid.every(row => row.length === 37 && row.every(cell => cell === 0 || cell === 1)));
+  assert.equal(matrix('a'.repeat(107)), null);
+});
+
+test('partida local con tres clientes, reconexión, STOP, caducidad y puntuación acumulada', async t => {
+  let now = 100000;
+  const server = await boot({ clock: () => now, choose: () => 0 });
+  t.after(server.close);
+  const anonymous = requester(server);
+  const creation = await anonymous('create', { name: 'Víctor', config: { categories: ['Ciudad', 'Animal', 'Fruta'], rounds: 2, seconds: 10, letters: 'GP' } });
+  const code = creation.state.code;
+  const host = requester(server, code, creation.token);
+  const join = requester(server, code);
+  const guests = await Promise.all([join('join', { name: 'Ana' }), join('join', { name: 'Pablo' })]);
+  const [ana, pablo] = guests.map(guest => requester(server, code, guest.token));
+  await join('state', {}, 403);
+  await join('join', { name: 'ÁNA' }, 400);
+  await ana('start', {}, 403);
+  await host('start', {}, 400);
+  await Promise.all([ana('ready', { ready: true }), pablo('ready', { ready: true })]);
+  const first = (await host('start')).state.round;
+  await ana('draft', { round: first.id, revision: 1, values: ['Granada'] }, 409);
+  now = first.starts;
+  await Promise.all([
+    host('draft', { round: first.id, revision: 2, values: ['Granada', 'Gato', 'Guayaba'] }),
+    ana('draft', { round: first.id, revision: 3, values: ['  GRANÁDA  ', 'Gorila', 'Manzana'] }),
+    pablo('draft', { round: first.id, revision: 1, values: ['Gijón', 'Gato'] })
+  ]);
+  await ana('draft', { round: first.id, revision: 2, values: ['Girona'] });
+  const comeback = await requester(server, code, guests[0].token)('state');
+  assert.deepEqual(comeback.state.own.values, ['GRANÁDA', 'Gorila', 'Manzana']);
+  assert.equal(comeback.state.members.length, 3);
+  assert.equal(comeback.state.review, null);
+  assert(!JSON.stringify(comeback).includes('Guayaba'));
+  await pablo('stop', { round: first.id, revision: 2, values: ['Gijón', 'Gato'] }, 400);
+  await host('stop', { round: first.id, revision: 3, values: ['Granada', 'Gato', 'Guayaba'] });
+  await pablo('draft', { round: first.id, revision: 2, values: ['Girona'] }, 409);
+  assert.equal((await pablo('state')).state.review, null);
+  await ana('publish', { round: first.id }, 409);
+  const reviewed = (await host('state')).state.review;
+  assert.deepEqual(reviewed.map(row => row.total), [20, 15, 15]);
+  assert.match(reviewed[1].cells[2].reason, /letra/);
+  const invalid = await host('edit', { round: first.id, player: guests[1].state.me.id, index: 1, value: 'Gato', valid: false, reason: 'Ejemplo de moderación' });
+  assert.equal(invalid.state.review[0].cells[1].points, 10);
+  assert.equal(invalid.state.review[2].cells[1].points, 0);
+  const published = await host('publish', { round: first.id });
+  assert.deepEqual(published.state.ranking.map(row => row.total), [25, 15, 10]);
+  await host('publish', { round: first.id }, 409);
+  assert.equal((await ana('state')).state.results.length, 1);
+  const second = (await host('next')).state.round;
+  assert.equal(second.letter, 'P');
+  now = second.starts;
+  await ana('draft', { round: second.id, revision: 4, values: ['París', 'Perro', 'Pera'] });
+  await host('submit', { round: second.id, revision: 5, values: ['Pamplona', 'Pato'] });
+  await host('draft', { round: second.id, revision: 6, values: ['París'] });
+  assert.equal((await host('state')).state.own.values[0], 'Pamplona');
+  now = second.deadline;
+  await ana('submit', { round: second.id, revision: 5, values: ['Pamplona'] }, 409);
+  const final = await host('publish', { round: second.id });
+  assert.equal(final.state.phase, 'finished');
+  assert.deepEqual(final.state.ranking.map(row => [row.total, row.place]), [[45, 1], [45, 1], [10, 3]]);
+  assert.equal(final.state.canTiebreak, true);
+});
+
+test('guarda las salas y restaura el mismo anfitrión tras reiniciar', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'orbe-stop-'));
+  let server = await boot({ directory });
+  try {
+    const first = await requester(server)('create', { name: 'Anfitrión' });
+    await server.close();
+    server = await boot({ directory });
+    const recovered = await requester(server, first.state.code, first.token)('state');
+    assert.equal(recovered.state.me.host, true);
+    assert.equal(recovered.state.me.id, first.state.me.id);
+  } finally { await server.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('entrega toda la PWA desde localhost y limita el servidor a sus archivos y origen', async t => {
+  const { origin, close, fetch } = await boot();
+  t.after(close);
+  const base = origin + '/orbe-stop/';
+  const html = await (await fetch(base)).text();
+  assert.match(html, /STOP — By Orbe Technology/);
+  assert.doesNotMatch(html, /(?:src|href)=["']https?:/);
+  const manifest = await (await fetch(base + 'manifest.webmanifest')).json();
+  for (const published of [base, 'https://victorisacc.github.io/orbe-stop/']) {
+    for (const prop of ['id', 'start_url', 'scope']) assert.equal(new URL(manifest[prop], published).href, published);
+  }
+  const worker = await (await fetch(base + 'sw.js')).text();
+  const assetList = worker.split('const shell = [')[1].split('];')[0];
+  const assets = [...assetList.matchAll(/'([^']+)'/g)].map(match => match[1]);
+  assert(assets.length > 10);
+  await Promise.all(assets.map(async asset => {
+    const response = await fetch(new URL(asset, base));
+    assert.equal(response.status, 200, asset);
+    assert((await response.arrayBuffer()).byteLength > 0, asset);
+  }));
+  assert.equal((await fetch(base + 'server/index.mjs')).status, 404);
+  assert.equal((await fetch(base + 'data/rooms.json')).status, 404);
+  assert.equal((await fetch(base + 'api/info', { headers: { Origin: 'https://otra-app.example' } })).status, 403);
+});
+
+test('corrección manual, singular y plural agrupados y puntos personalizados', async t => {
+  let now = 100000;
+  const server = await boot({ clock: () => now, choose: () => 0 });
+  t.after(server.close);
+  const created = await requester(server)('create', { name: 'Anfitrión',
+    config: { letters: 'P', rounds: 1, seconds: 10, categories: ['Animal'], correction: 'manual', unique: 8, duplicate: 3 } });
+  const guest = await requester(server, created.state.code)('join', { name: 'Invitado' });
+  const host = requester(server, created.state.code, created.token);
+  const player = requester(server, created.state.code, guest.token);
+  await player('ready', { ready: true });
+  const round = (await host('start')).state.round;
+  now = round.starts;
+  await host('draft', { round: round.id, revision: 1, values: ['Perros'] });
+  await player('stop', { round: round.id, revision: 1, values: ['Perro'] });
+  await host('publish', { round: round.id }, 400);
+  const change = { round: round.id, index: 0, group: 'Perro', valid: true };
+  await host('edit', { ...change, player: created.state.me.id, value: 'Perros' });
+  await host('edit', { ...change, player: guest.state.me.id, value: 'Perro', points: 2 }, 400);
+  await host('edit', { ...change, player: guest.state.me.id, value: 'Perro', points: 2, reason: 'Ajuste acordado' });
+  const result = await host('publish', { round: round.id });
+  assert.deepEqual(result.state.results[0].rows.map(row => [row.total, row.cells[0].status]), [[3, 'duplicate'], [2, 'duplicate']]);
+});

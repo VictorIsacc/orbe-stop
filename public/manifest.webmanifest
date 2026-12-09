@@ -1,0 +1,17 @@
+{
+  "id": "/orbe-stop/",
+  "name": "STOP — By Orbe Technology",
+  "short_name": "STOP",
+  "description": "Juego de palabras multijugador y práctica en solitario.",
+  "lang": "es-ES",
+  "start_url": "/orbe-stop/",
+  "scope": "/orbe-stop/",
+  "display": "standalone",
+  "background_color": "#14191f",
+  "theme_color": "#14191f",
+  "icons": [
+    { "src": "./assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./assets/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,242 @@
+import { firebaseConfig } from './firebase-config.js';
+import { alphabet, answers, clean, normalize, score, settings, standings } from './game.js';
+
+const namespace = 'stopV1';
+export const serverTime = { '.sv': 'timestamp' };
+const day = 86400000;
+const roomId = value => /^[a-f0-9]{32}$/.test(value || '');
+const roundId = value => /^(0[1-9]|1[0-9]|2[0-8])$/.test(value || '');
+const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+
+function check(test, message) {
+  if (!test) throw new Error(message);
+}
+function stored(storage, key) {
+  try { return JSON.parse(storage?.getItem(key) || 'null'); } catch { return null; }
+}
+function persist(storage, key, value) {
+  try { storage?.setItem(key, JSON.stringify(value)); } catch { /* The session remains available in this tab. */ }
+}
+
+export function inviteCode(value, type = 'en-linea') {
+  const cleanValue = String(value || '').trim();
+  if (roomId(cleanValue)) return cleanValue;
+  try {
+    const code = new URL(cleanValue).searchParams.get(type);
+    return roomId(code) ? code : '';
+  } catch { return ''; }
+}
+export function inviteMessage(code, type = 'en-linea', webAddress = globalThis.location?.href) {
+  if (webAddress) {
+    const url = new URL(webAddress);
+    if (url.protocol === 'https:') {
+      url.search = ''; url.hash = '';
+      url.searchParams.set(type, code);
+      return 'Únete a STOP — By Orbe Technology\n' + url.href;
+    }
+  }
+  return 'Únete desde STOP → Jugar por Internet. Código: ' + code;
+}
+export function whatsappURL(message) {
+  return 'https://wa.me/?text=' + encodeURIComponent(message);
+}
+
+export function createCloud({ config = firebaseConfig, storage = globalThis.localStorage, http = globalThis.fetch,
+  time = Date.now, identityBase = 'https://identitytoolkit.googleapis.com/v1',
+  tokenBase = 'https://securetoken.googleapis.com/v1' } = {}) {
+  const authKey = 'orbe-stop:firebase-auth:' + config.projectId;
+  let identity = stored(storage, authKey);
+  let identityPending;
+  async function json(url, options = {}) {
+    const response = await http(url, { signal: AbortSignal.timeout(10000), cache: 'no-store', ...options });
+    const data = await response.json();
+    if (!response.ok) {
+      const detail = typeof data?.error === 'string' ? data.error : data?.error?.message;
+      throw Object.assign(new Error(detail || 'No se pudo conectar con Firebase.'), { status: response.status });
+    }
+    return data;
+  }
+  function authenticate() {
+    if (identity?.expires > time() + 60000) return Promise.resolve(identity);
+    if (!identityPending) {
+      identityPending = (async () => {
+        let next;
+        const key = encodeURIComponent(config.apiKey);
+        if (identity?.refresh) {
+          const value = await json(tokenBase + '/token?key=' + key, { method: 'POST',
+            body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: identity.refresh }) });
+          next = { uid: value.user_id, token: value.id_token, refresh: value.refresh_token, expires: time() + 1000 * Number(value.expires_in) };
+        } else {
+          const value = await json(identityBase + '/accounts:signUp?key=' + key, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ returnSecureToken: true })
+          });
+          next = { uid: value.localId, token: value.idToken, refresh: value.refreshToken, expires: time() + 1000 * Number(value.expiresIn) };
+        }
+        check(next.uid && next.token && next.refresh && Number.isFinite(next.expires), 'Respuesta de identificación incompleta.');
+        identity = next;
+        persist(storage, authKey, next);
+        return next;
+      })().finally(() => { identityPending = null; });
+    }
+    return identityPending;
+  }
+  async function access(path, method = 'GET', value) {
+    const who = await authenticate();
+    const base = new URL(config.databaseURL);
+    const url = new URL('/' + namespace + '/' + path.split('/').map(encodeURIComponent).join('/') + '.json', base);
+    url.search = base.search;
+    url.searchParams.set('auth', who.token);
+    if (method !== 'GET') url.searchParams.set('print', 'silent');
+    if (method === 'GET') return json(url, { referrerPolicy: 'no-referrer' });
+    const response = await http(url, { method, body: JSON.stringify(value), signal: AbortSignal.timeout(10000),
+      headers: { 'Content-Type': 'application/json' }, cache: 'no-store', referrerPolicy: 'no-referrer' });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw Object.assign(new Error(typeof data.error === 'string' ? data.error : 'Firebase rechazó la operación.'), { status: response.status });
+    }
+  }
+  const roomPath = code => { check(roomId(code), 'El código de partida no es válido.'); return 'rooms/' + code; };
+  const leaguePath = code => { check(roomId(code), 'El código de liga no es válido.'); return 'leagues/' + code; };
+  const roundKey = index => String(index).padStart(2, '0');
+  function alias(name) {
+    const value = clean(name, 24);
+    check(value, 'Escribe tu nombre.');
+    return value;
+  }
+  function timeMode(data) { return data.mode === 'deferred' ? 'deferred' : 'live'; }
+  async function createRoom(data) {
+    const config = settings(data);
+    const code = id();
+    const who = await authenticate();
+    const mode = timeMode(data);
+    const name = alias(data.name);
+    await access(roomPath(code), 'PATCH', {
+      meta: { host: who.uid, title: config.title, mode, createdAt: serverTime, expiresAt: time() + 30 * day,
+        categories: config.categories, league: data.league || '', early: mode === 'live' && config.early,
+        correction: config.correction, unique: config.unique, duplicate: config.duplicate, invalid: config.invalid },
+      ['members/' + who.uid]: { name, joinedAt: serverTime, ready: true }
+    });
+    return code;
+  }
+  async function joinRoom(code, name) {
+    const who = await authenticate();
+    const path = roomPath(code);
+    const own = await access(path + '/members/' + who.uid).catch(error => {
+      if (error.status === 401 || error.status === 403) return null;
+      throw error;
+    });
+    if (!own) await access(path + '/members/' + who.uid, 'PUT', { name: alias(name), joinedAt: serverTime, ready: false });
+    return code;
+  }
+  async function room(code) {
+    const path = roomPath(code);
+    const [meta, members, rounds, stops, published] = await Promise.all(
+      ['meta','members','rounds','stops','results'].map(branch => access(path + '/' + branch))
+    );
+    check(meta, 'No se encuentra la partida.');
+    const order = Object.keys(rounds || {}).sort();
+    const current = order.at(-1);
+    const who = await authenticate();
+    const results = Object.entries(published || {}).sort(([a],[b]) => a.localeCompare(b))
+      .map(([,value]) => JSON.parse(value.payload));
+    const own = current ? await access(path + '/inputs/' + current + '/' + who.uid) : null;
+    return { code, uid: who.uid, meta, members: members || {}, rounds: rounds || {}, stops: stops || {},
+      current, round: rounds?.[current], own, results, published: published?.[current] != null, ranking: standings(results) };
+  }
+  async function ready(code, ready) {
+    const who = await authenticate();
+    await access(roomPath(code) + '/members/' + who.uid + '/ready', 'PUT', !!ready);
+  }
+  async function schedule(state, data) {
+    const previous = state.current ? Number(state.current) : 0;
+    check(previous < 28, 'Esta sala admite un máximo de 28 rondas.');
+    check(!state.current || state.published, 'Publica la ronda anterior antes de abrir otra.');
+    if (!state.current && state.meta.mode === 'live') {
+      const members = Object.values(state.members);
+      check(members.length >= 2 && members.every(player => player.ready), 'Espera a que haya al menos dos jugadores y todos estén preparados.');
+    }
+    const start = time() + 6000;
+    const letter = clean(data.letter, 1).toUpperCase();
+    check(alphabet.includes(letter) && letter.length === 1, 'Introduce una letra.');
+    const end = state.meta.mode === 'deferred' ? Number(data.until) : start + 1000 * Number(data.seconds);
+    check(Number.isFinite(end) && end > start && end <= state.meta.expiresAt, 'Elige un plazo válido dentro de los próximos 30 días.');
+    if (state.meta.mode === 'live') check(end - start >= 10000 && end - start <= 300000, 'La ronda en directo debe durar de 10 a 300 segundos.');
+    await access(roomPath(state.code) + '/rounds/' + roundKey(previous + 1), 'PUT', { letter, starts: start, ends: end });
+  }
+  async function submit(state, raw, { final = false, stop = false } = {}) {
+    check(roundId(state.current), 'Aún no hay ronda.');
+    const values = answers(raw, state.meta.categories.length);
+    check(!stop || values.every(Boolean), 'Completa todas las categorías para pulsar STOP.');
+    const payload = { values, final: stop || final, revision: (state.own?.revision || 0) + 1 };
+    const path = roomPath(state.code);
+    const input = 'inputs/' + state.current + '/' + state.uid;
+    if (stop) await access(path, 'PATCH', { [input]: payload, ['stops/' + state.current]: state.uid });
+    else await access(path + '/' + input, 'PUT', payload);
+    return payload;
+  }
+  async function review(state) {
+    const inputs = await access(roomPath(state.code) + '/inputs/' + state.current);
+    const round = {
+      letter: state.round.letter, entries: {}, edits: {},
+      players: Object.entries(state.members).filter(([, member]) => member.joinedAt <= state.round.ends)
+        .map(([uid, member]) => ({ id: uid, name: member.name }))
+    };
+    for (const [uid, submission] of Object.entries(inputs || {})) {
+      round.entries[uid] = { values: answers(submission.values, state.meta.categories.length) };
+    }
+    return round;
+  }
+  async function publish(state, review) {
+    const rows = score(state.meta, review);
+    check(state.meta.correction !== 'manual' || !rows.some(row => row.cells.some(cell => cell.pending)),
+      'Valida las respuestas pendientes antes de publicar.');
+    for (const row of rows) for (const cell of row.cells) cell.pending = false;
+    const payload = { id: state.current, number: Number(state.current), letter: review.letter, categories: state.meta.categories, rows };
+    const path = roomPath(state.code);
+    const result = { payload: JSON.stringify(payload), publishedAt: serverTime };
+    if (state.meta.league) {
+      // The record is already durable when the league index is linked. A retry can just add that link.
+      await access(path + '/results/' + state.current, 'PUT', result);
+      await linkResult(state);
+    } else await access(path + '/results/' + state.current, 'PUT', result);
+  }
+  async function linkResult(state) {
+    const link = leaguePath(state.meta.league) + '/matches/' + state.code + '/' + state.current;
+    try { await access(link, 'PUT', true); }
+    catch (error) { if (await access(link) !== true) throw error; }
+  }
+  async function createLeague(data) {
+    const who = await authenticate();
+    const code = id();
+    const title = clean(data.title, 60);
+    check(title, 'Escribe el nombre de la liga o campeonato.');
+    await access(leaguePath(code), 'PATCH', {
+      meta: { owner: who.uid, title, kind: data.kind === 'championship' ? 'championship' : 'league', createdAt: serverTime },
+      ['members/' + who.uid]: { name: alias(data.name), joinedAt: serverTime }
+    });
+    return code;
+  }
+  async function joinLeague(code, name) {
+    const who = await authenticate();
+    const path = leaguePath(code);
+    const own = await access(path + '/members/' + who.uid).catch(error => {
+      if (error.status === 401 || error.status === 403) return null;
+      throw error;
+    });
+    if (!own) await access(path + '/members/' + who.uid, 'PUT', { name: alias(name), joinedAt: serverTime });
+    return code;
+  }
+  async function league(code) {
+    const path = leaguePath(code);
+    const [meta, matches] = await Promise.all([access(path + '/meta'), access(path + '/matches')]);
+    check(meta, 'No se encuentra la liga.');
+    const results = [];
+    for (const [room, rounds] of Object.entries(matches || {})) {
+      check(roomId(room), 'La liga contiene una referencia no válida.');
+      const snapshots = await access(roomPath(room) + '/results');
+      for (const round of Object.keys(rounds)) if (snapshots?.[round]) results.push(JSON.parse(snapshots[round].payload));
+    }
+    return { code, meta, uid: (await authenticate()).uid, ranking: standings(results), count: results.length };
+  }
+  return { createRoom, joinRoom, room, ready, schedule, submit, review, publish, linkResult, createLeague, joinLeague, league };
+}

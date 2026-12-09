@@ -1,0 +1,426 @@
+package com.orbe.stop;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ActivityNotFoundException;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.util.AtomicFile;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
+public final class MainActivity extends Activity {
+    private static final String ENGINE = "https://orbe-stop-engine.invalid";
+    private static final String ENGINE_PAGE = ENGINE + "/android/engine/index.html";
+    private static final String HOME = LocalServer.url(LocalServer.LOOPBACK);
+    private LinearLayout root;
+    private WebView engine;
+    private WebView browser;
+    private volatile LocalServer server;
+    private volatile boolean engineReady;
+    private boolean host;
+    private boolean closing;
+    private boolean starting;
+    private String entry = "";
+    private Map<String, byte[]> assets;
+    private GameFiles files;
+    private AtomicFile rooms;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(Color.rgb(20, 25, 31));
+        getWindow().setNavigationBarColor(Color.rgb(20, 25, 31));
+        rooms = new AtomicFile(new File(getFilesDir(), "rooms.json"));
+        try {
+            files = GameFiles.load(getResources().openRawResource(R.raw.stop_payload));
+            assets = new HashMap<>();
+            for (String name : LocalServer.ASSETS) assets.put(name, files.get("game/" + name));
+        } catch (IOException | android.content.res.Resources.NotFoundException error) {
+            android.util.Log.e("STOP", "Error leyendo los recursos incluidos", error);
+            root();
+            root.addView(label("No se pudo iniciar STOP", 24));
+            root.addView(label("Error al leer los recursos incluidos. " + error.getMessage(), 16));
+            root.addView(button("Cerrar", this::finish));
+            return;
+        }
+        showHome();
+    }
+
+    private void root() {
+        if (browser != null) {
+            root.removeView(browser);
+            browser.destroy();
+            browser = null;
+        }
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(32, 40, 50));
+        setContentView(root);
+    }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    private Button button(String text, Runnable action) {
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setText(text);
+        button.setOnClickListener(view -> action.run());
+        return button;
+    }
+
+    private TextView label(String text, int size) {
+        TextView view = new TextView(this);
+        view.setTextColor(Color.rgb(255, 248, 235));
+        view.setTextSize(size);
+        view.setText(text);
+        view.setPadding(dp(6), dp(6), dp(6), dp(6));
+        return view;
+    }
+
+    private void showHome() {
+        root();
+        ScrollView scroll = new ScrollView(this);
+        root.addView(scroll);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(20), dp(20), dp(24));
+        scroll.addView(content);
+        content.addView(label("STOP", 40));
+        content.addView(label("By Orbe Technology", 18));
+        content.addView(button(server != null && host ? "Volver a la sala de este móvil" :"Crear partida en este móvil", () -> start(true)));
+        content.addView(button("Unirme a una partida", this::join));
+        content.addView(button("Jugar por Internet", () -> start(false, "online")));
+        content.addView(button("Practicar en solitario", () -> start(false)));
+        content.addView(button("Guía", this::guide));
+        if (server != null && host) content.addView(button("Detener servidor", () ->
+            new AlertDialog.Builder(this).setTitle("Detener servidor")
+                .setMessage("Los demás jugadores perderán la conexión. Podrás recuperar la sala desde este móvil al volver a abrirla.")
+                .setPositiveButton("Detener", (dialog, selected) -> { stop(); showHome(); })
+                .setNegativeButton("Continuar jugando", null).show()));
+    }
+
+    private void start(boolean lan) {
+        start(lan, lan ? "crear" : "practica");
+    }
+
+    private void start(boolean lan, String destination) {
+        if (starting) return;
+        entry = destination;
+        if (server != null && (host || !lan)) {
+            showGame(HOME + "?" + entry + "=1");
+            return;
+        }
+        if (server != null) stop();
+        starting = true;
+        host = lan;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (engineReady) {
+            launchServer();
+            return;
+        }
+        if (engine == null) {
+            try { prepareEngine(); }
+            catch (RuntimeException error) { failStart("Actualiza Android System WebView para ejecutar STOP."); }
+        }
+    }
+
+    private void launchServer() {
+        try {
+            server = new LocalServer(host, assets, this::evaluate, () -> WifiAddress.find(this));
+            starting = false;
+            showGame(HOME + "?" + entry + "=1");
+        } catch (IOException error) {
+            failStart("No se pudo abrir el puerto 8787 en este móvil. Cierra la otra instancia y vuelve a intentarlo.");
+        }
+    }
+
+    private void failStart(String error) {
+        starting = false;
+        host = false;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        message(error);
+    }
+
+    private void prepareEngine() {
+        engine = webView(this);
+        engine.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !request.getUrl().toString().equals(ENGINE_PAGE);
+            }
+
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                String url = request.getUrl().toString();
+                if (url.equals(ENGINE + "/public/rooms.js")) return response("rooms.js", assets.get("rooms.js"));
+                if (url.equals(ENGINE + "/public/game.js")) return response("game.js", assets.get("game.js"));
+                String file;
+                if (url.equals(ENGINE_PAGE)) file = "engine/index.html";
+                else if (url.equals(ENGINE + "/android/engine/engine.js")) file = "engine/engine.js";
+                else return blocked();
+                try { return response(file, files.get(file)); }
+                catch (IOException error) { return blocked(); }
+            }
+
+            @Override public void onPageFinished(WebView view, String url) {
+                if (url.equals(ENGINE_PAGE)) initEngine(view, 0);
+            }
+        });
+        engine.loadUrl(ENGINE_PAGE);
+    }
+
+    private void initEngine(WebView view, int attempt) {
+        if (closing || view != engine || engineReady) return;
+        view.evaluateJavascript("Boolean(window.stopReady)", ready -> {
+            if (closing || view != engine || engineReady) return;
+            if (!"true".equals(ready)) {
+                if (attempt < 25) getWindow().getDecorView().postDelayed(() -> initEngine(view, attempt + 1), 100);
+                else {
+                    engine = null;
+                    view.destroy();
+                    failStart("El motor no pudo iniciarse. Comprueba que Android System WebView esté actualizado.");
+                }
+                return;
+            }
+            String saved = "[]";
+            if (rooms.getBaseFile().exists()) {
+                try { saved = new JSONArray(new String(rooms.readFully(), "UTF-8")).toString(); }
+                catch (Exception error) { message("No se pudieron recuperar las salas guardadas."); }
+            }
+            view.evaluateJavascript("window.stopStart(" + saved + "); true", initialized -> {
+                if (closing || view != engine) return;
+                if ("true".equals(initialized)) {
+                    engineReady = true;
+                    if (starting) launchServer();
+                } else failStart("No se pudo iniciar el motor de STOP.");
+            });
+        });
+    }
+
+    private LocalServer.Reply evaluate(String body, String token) throws Exception {
+        CompletableFuture<LocalServer.Reply> reply = new CompletableFuture<>();
+        AtomicBoolean expired = new AtomicBoolean();
+        runOnUiThread(() -> {
+            if (expired.get() || !engineReady || engine == null || closing || server == null) {
+                reply.completeExceptionally(new IOException("Servidor detenido"));
+                return;
+            }
+            String script = "window.stopRequest(" + JSONObject.quote(body) + "," + JSONObject.quote(token) + ")";
+            engine.evaluateJavascript(script, output -> {
+                try {
+                    Object value = new JSONTokener(output).nextValue();
+                    if (!(value instanceof String)) throw new IOException("Respuesta del motor");
+                    JSONObject response = new JSONObject((String) value);
+                    JSONArray saved = response.optJSONArray("saved");
+                    if (saved != null) save(saved);
+                    reply.complete(new LocalServer.Reply(response.getInt("status"), response.getJSONObject("data").toString()));
+                } catch (Exception error) { reply.completeExceptionally(error); }
+            });
+        });
+        try { return reply.get(3, TimeUnit.SECONDS); }
+        finally { expired.set(true); }
+    }
+
+    private void save(JSONArray state) throws IOException {
+        FileOutputStream file = rooms.startWrite();
+        try {
+            file.write(state.toString().getBytes("UTF-8"));
+            rooms.finishWrite(file);
+        } catch (IOException error) {
+            rooms.failWrite(file);
+            throw error;
+        }
+    }
+
+    private void join() {
+        EditText link = new EditText(this);
+        link.setSingleLine(true);
+        link.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        link.setHint("http://192.168.1.34:8787/orbe-stop/");
+        link.setText(getPreferences(MODE_PRIVATE).getString("address", ""));
+        AlertDialog form = new AlertDialog.Builder(this).setTitle("Dirección del anfitrión")
+            .setMessage("Pega el enlace de la sala o escribe la IP del dispositivo anfitrión.")
+            .setView(link).setPositiveButton("Conectar", null).setNegativeButton("Cancelar", null).create();
+        form.setOnShowListener(dialog -> form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String address = joinAddress(link.getText().toString());
+            if (address == null) { link.setError("Usa una dirección IP privada de tu red."); return; }
+            getPreferences(MODE_PRIVATE).edit().putString("address", address).apply();
+            form.dismiss();
+            showGame(address);
+        }));
+        form.show();
+    }
+
+    private static String joinAddress(String input) {
+        String address = input.trim();
+        if (!address.contains("://")) address = "http://" + address;
+        try {
+            Uri parsed = Uri.parse(address);
+            if (!"http".equals(parsed.getScheme()) || !LocalServer.privateIp(parsed.getHost())
+                || LocalServer.LOOPBACK.equals(parsed.getHost()) || parsed.getEncodedUserInfo() != null
+                || parsed.getFragment() != null) return null;
+            int port = parsed.getPort() == -1 ? LocalServer.PORT : parsed.getPort();
+            if (port < 1 || port > 65535 || !parsed.getEncodedAuthority().equals(parsed.getHost()
+                + (parsed.getPort() == -1 ? "" : ":" + port))) return null;
+            String path = parsed.getEncodedPath();
+            if (path != null && !path.isEmpty() && !path.equals("/") && !path.equals("/orbe-stop")
+                && !path.equals(LocalServer.PATH)) return null;
+            String query = parsed.getEncodedQuery();
+            if (query != null && !query.matches("sala=[0-9A-Fa-f]{10}")) return null;
+            return "http://" + parsed.getHost() + ":" + port + LocalServer.PATH + (query == null ? "" : "?" + query);
+        } catch (RuntimeException error) { return null; }
+    }
+
+    private void showGame(String address) {
+        root();
+        LinearLayout bar = new LinearLayout(this);
+        root.addView(bar);
+        bar.addView(button("Inicio", this::showHome));
+        bar.addView(button("Guía", this::guide));
+        browser = webView(this);
+        WebSettings settings = browser.getSettings();
+        settings.setUserAgentString(settings.getUserAgentString() + " OrbeSTOPAndroid");
+        final Uri allowed = Uri.parse(address);
+        browser.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override public boolean onJsPrompt(WebView view, String url, String message, String value, android.webkit.JsPromptResult result) {
+                if (!url.startsWith(HOME) || !"orbe-stop:share-png".equals(message)) return false;
+                try {
+                    ResultsProvider.share(MainActivity.this, value);
+                    result.confirm("ok");
+                } catch (IOException | IllegalArgumentException | ActivityNotFoundException error) {
+                    result.cancel();
+                }
+                return true;
+            }
+        });
+        browser.setWebViewClient(new WebViewClient() {
+            private boolean allowedOrigin(Uri uri) {
+                return "http".equals(uri.getScheme()) && allowed.getEncodedAuthority().equals(uri.getEncodedAuthority())
+                    && uri.getEncodedPath() != null && uri.getEncodedPath().startsWith(LocalServer.PATH);
+            }
+
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri url = request.getUrl();
+                if (request.isForMainFrame() && request.hasGesture() && "https".equals(url.getScheme())
+                        && "wa.me".equals(url.getEncodedAuthority()) && "/".equals(url.getPath())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, url)); }
+                    catch (ActivityNotFoundException error) { message("No hay una aplicación para abrir WhatsApp."); }
+                    return true;
+                }
+                return !allowedOrigin(request.getUrl());
+            }
+
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return allowedOrigin(request.getUrl()) || allowedCloud(request) ? null : blocked();
+            }
+
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) message("No se pudo abrir el juego. Comprueba la red y mantén STOP abierto en el anfitrión.");
+            }
+        });
+        root.addView(browser, new LinearLayout.LayoutParams(-1, 0, 1));
+        browser.loadUrl(address);
+    }
+
+    private static boolean allowedCloud(WebResourceRequest request) {
+        Uri url = request.getUrl();
+        if (request.isForMainFrame() || !"https".equals(url.getScheme())) return false;
+        String authority = url.getEncodedAuthority();
+        return "identitytoolkit.googleapis.com".equals(authority)
+            || "securetoken.googleapis.com".equals(authority)
+            || "orbe-stop-default-rtdb.europe-west1.firebasedatabase.app".equals(authority);
+    }
+
+    private static WebView webView(Context context) {
+        WebView view = new WebView(context);
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
+        return view;
+    }
+
+    private static WebResourceResponse response(String file, byte[] bytes) {
+        return new WebResourceResponse(LocalServer.mime(file).split(";")[0], "UTF-8", new ByteArrayInputStream(bytes));
+    }
+
+    private static WebResourceResponse blocked() {
+        return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", new HashMap<>(),
+            new ByteArrayInputStream(new byte[0]));
+    }
+
+    private void guide() {
+        WebView manual = new WebView(this);
+        manual.getSettings().setAllowFileAccess(false);
+        manual.getSettings().setAllowContentAccess(false);
+        manual.getSettings().setBlockNetworkLoads(true);
+        try { manual.loadDataWithBaseURL(null, new String(files.get("guide/Guia.html"), "UTF-8"), "text/html", "UTF-8", null); }
+        catch (IOException error) { message("La guía no está disponible."); return; }
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Guía de STOP").setView(manual)
+            .setPositiveButton("Cerrar", null).create();
+        dialog.setOnDismissListener(ignored -> manual.destroy());
+        dialog.show();
+    }
+
+    private void message(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
+
+    private void stop() {
+        LocalServer previous = server;
+        server = null;
+        host = false;
+        starting = false;
+        if (previous != null) {
+            try { previous.close(); } catch (IOException ignored) { }
+        }
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    @Override public void onBackPressed() {
+        if (browser != null) showHome();
+        else if (server != null && host) {
+            new AlertDialog.Builder(this).setTitle("Salir de STOP")
+                .setMessage("Si sales, los demás jugadores perderán la conexión.")
+                .setPositiveButton("Salir", (dialog, which) -> finish())
+                .setNegativeButton("Seguir", null).show();
+        } else super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        closing = true;
+        stop();
+        if (browser != null) { root.removeView(browser); browser.destroy(); }
+        if (engine != null) engine.destroy();
+        super.onDestroy();
+    }
+}

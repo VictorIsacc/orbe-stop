@@ -1,0 +1,12 @@
+data/
+node_modules/
+.env*
+*.jks
+*.keystore
+*-service-account.json
+.firebase/
+android/build/
+android/.signing/
+android/dist/
+.pages-build/
+*-debug.log
