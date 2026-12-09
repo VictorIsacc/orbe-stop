@@ -30,6 +30,7 @@
 - Se leyó el paquete de recursos desde el APK 0.1.1 firmado con el mismo lector que usa la aplicación. El servidor HTTP y las ocho pruebas del proyecto también pasaron. Esta comprobación no reproduce el arranque de Android en un teléfono.
 - En la etapa online pasaron once pruebas, también en el flujo de publicación, y se comprobó el APK 0.2.0 firmado. Los intentos de ejecutar el emulador quedaron bloqueados por permisos de caché y acceso de red. La prueba contra el motor real de reglas sigue pendiente.
 - La primera prueba real detectó un retraso en el móvil al enterarse de que el PC había abierto la ronda. El invitado ahora recibe el aviso de Firebase en directo, con consulta periódica de respaldo. Se dio un margen de 10 segundos antes de mostrar la letra. Queda por repetir la prueba entre ambos dispositivos.
+- La vista previa web de las invitaciones usa el título «¿Jugamos a STOP?», la imagen del icono y el nombre STOP — By Orbe Technology. Los enlaces conservan el código individual de la partida.
 
 ## Decisiones para retomar
 

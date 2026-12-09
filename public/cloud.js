@@ -32,7 +32,8 @@ export function inviteMessage(code, type = 'en-linea', webAddress = globalThis.l
     if (url.protocol === 'https:') {
       url.search = ''; url.hash = '';
       url.searchParams.set(type, code);
-      return 'Únete a STOP — By Orbe Technology\n' + url.href;
+      const greeting = type === 'liga' ? '¿Te unes a mi liga de STOP?' : '¿Jugamos a STOP?';
+      return greeting + '\n' + url.href;
     }
   }
   return 'Únete desde STOP → Jugar por Internet. Código: ' + code;

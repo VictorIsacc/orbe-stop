@@ -21,8 +21,10 @@ test('la versión publicable de reglas coincide con el esquema del cliente', asy
 test('enlace HTTPS reabrible, código en red local y WhatsApp correctamente codificado', () => {
   const code = 'a'.repeat(32);
   const invite = inviteMessage(code, 'en-linea', 'https://example.test/orbe-stop/?otra=1#nada');
+  assert.equal(invite.split('\n')[0], '¿Jugamos a STOP?');
   assert.equal(inviteCode(invite.split('\n')[1]), code);
   assert.equal(inviteCode('https://example.test/orbe-stop/?liga=' + code, 'liga'), code);
+  assert.match(inviteMessage(code, 'liga', 'https://example.test/orbe-stop/'), /^¿Te unes a mi liga de STOP\?/);
   assert.match(inviteMessage(code, 'liga', 'http://127.0.0.1:8787/orbe-stop/'), /Código: a{32}$/);
   assert.equal(new URL(whatsappURL(invite)).searchParams.get('text'), invite);
 });
