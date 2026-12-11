@@ -7,6 +7,7 @@ export const defaults = {
   unique: 10, duplicate: 5, invalid: 0, hostPlays: true, correction: 'assisted', soleValidBonus: false
 };
 export const roundClosed = (round, now) => now >= round.deadline;
+export const displayLetter = letter => ({ I: 'I (i latina)', L: 'L (ele)' }[letter] || letter);
 export const clean = (value, limit = 80) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 export function normalize(value) {
   return value.trim().toLocaleLowerCase('es-ES').replace(/\s+/gu, ' ')
@@ -47,7 +48,8 @@ export function score(config, round) {
         validAnswers[index]++;
         groups[index].set(key, (groups[index].get(key) || 0) + 1);
       }
-      return { original, value, key, valid, pending, group: edit.group || '', override: edit.points,
+      return { original, value, key, valid, pending, group: edit.group || '',
+        override: edit.valid === false ? undefined : edit.points, points: edit.valid === false ? 0 : undefined,
         reason: edit.reason || (value && !starts && !valid ? 'No empieza por la letra de la ronda' : '') };
     })
   }));
@@ -55,7 +57,7 @@ export function score(config, round) {
     row.total = 0;
     row.cells.forEach((cell, index) => {
       cell.status = !cell.value ? 'empty' : !cell.valid ? 'invalid' : groups[index].get(cell.key) > 1 ? 'duplicate' : 'unique';
-      cell.points = cell.override ?? (cell.valid ? config[cell.status] : config.invalid);
+      cell.points ??= cell.override ?? (cell.valid ? config[cell.status] : config.invalid);
       if (config.soleValidBonus && cell.override == null && cell.valid && validAnswers[index] === 1 && rows.length > 1) {
         cell.bonus = config.unique * (rows.length - 1);
         cell.points += cell.bonus;

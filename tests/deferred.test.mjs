@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { allFinished, attemptDeadline, createCloud } from '../public/cloud.js';
-import { score, settings } from '../public/game.js';
+import { displayLetter, score, settings } from '../public/game.js';
 import { onlineInterface } from '../public/online-ui.js';
 
 const code = 'a'.repeat(32);
@@ -72,6 +72,17 @@ test('el extra es opcional y una respuesta incorrecta no lo bloquea', () => {
   assert.deepEqual(score(config, round).map(row => row.total), [0, 0, 0]);
 });
 
+test('una respuesta rechazada pierde los puntos manuales y deja de contar como repetida', () => {
+  const config = settings({ categories: ['Ciudad'], invalid: 2 });
+  const round = { letter: 'L', players: ['uno', 'dos'].map(id => ({ id })), entries: {
+    uno: { values: ['Lugo'] }, dos: { values: ['Lugo'] }
+  }, edits: { uno: { 0: { valid: true, points: 15 } } } };
+  assert.deepEqual(score(config, round).map(row => row.total), [15, 5]);
+  round.edits.uno[0].valid = false;
+  assert.deepEqual(score(config, round).map(row => row.total), [0, 10]);
+  assert.deepEqual(['I', 'L', 'Ñ'].map(displayLetter), ['I (i latina)', 'L (ele)', 'Ñ']);
+});
+
 test('el anfitrión recupera las dos entregas de una ronda anterior al vencer el plazo', async () => {
   const prefix = '/stopV1/rooms/' + code;
   const deadline = now + 60000;
@@ -122,9 +133,10 @@ test('el anfitrión recupera las dos entregas de una ronda anterior al vencer el
   assert.deepEqual(review.entries.guest.values, guest.values);
 });
 
-test('actualizar entregas conserva el mismo campo de respuesta y avisa al anfitrión', async () => {
+test('actualizar entregas conserva el campo y avisa en cada uno de los últimos cinco segundos', async ({ mock }) => {
   const roots = [];
   const alerts = [];
+  const warnings = [];
   let renders = 0;
   const flatten = items => items.flat(Infinity).filter(item => item && typeof item === 'object')
     .flatMap(item => [item, ...flatten(item.children)]);
@@ -141,6 +153,8 @@ test('actualizar entregas conserva el mismo campo de respuesta y avisa al anfitr
   } });
   const wrap = (...items) => el('div', {}, items);
   const time = Date.now();
+  let currentTime = time;
+  mock.method(Date, 'now', () => currentTime);
   const fixture = { code, uid: who, current: '01', meta: { host: who, mode: 'deferred', categories: ['Fruta'], title: 'Prueba' },
     members: { host: { name: 'Anfitrión' }, guest: { name: 'Invitado' } },
     round: { starts: time - 1000, ends: time + 300000, seconds: 60, letter: 'P' },
@@ -149,7 +163,8 @@ test('actualizar entregas conserva el mismo campo de respuesta y avisa al anfitr
   const online = onlineInterface({ el, button: (label, action, secondary, props) => el('button', { action, ...props }, label),
     panel: wrap, bar: wrap, fields: wrap, field: wrap, text: wrap, page: (title, detail, ...items) => { roots.splice(0, roots.length, ...items); renders++; },
     box: (value, props) => el('input', { value, ...props }), read: key => key === 'online-room' ? code : null,
-    back: () => null, notice: message => { throw new Error(message); }, deliveryNotice: names => alerts.push(names), isOnlinePage: () => true
+    back: () => null, notice: message => { throw new Error(message); }, deliveryNotice: names => alerts.push(names),
+    countdownWarning: (clock, seconds) => warnings.push(seconds), isOnlinePage: () => true
   }, { room: async () => ({ ...fixture, deliveries: delivered ? { guest: time } : {} }) });
   const wait = () => new Promise(resolve => setImmediate(resolve));
   try {
@@ -167,6 +182,12 @@ test('actualizar entregas conserva el mismo campo de respuesta y avisa al anfitr
     assert.equal(input.value, 'Pera');
     assert.deepEqual(alerts, [['Invitado']]);
     assert(all().some(node => node.textContent === 'Invitado · Entregado'));
+    for (let second = 6; second >= 0; second--) {
+      currentTime = time + (60 - second) * 1000;
+      all().find(node => node.textContent === 'Actualizar').action();
+      await wait();
+    }
+    assert.deepEqual(warnings, [5, 4, 3, 2, 1]);
   } finally {
     online.stopTimers();
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);

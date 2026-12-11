@@ -1,4 +1,4 @@
-import { alphabet, categories, defaults } from './game.js';
+import { alphabet, categories, defaults, displayLetter } from './game.js';
 import { read, transport, write } from './transport.js';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
@@ -19,7 +19,8 @@ const hostEntry = android && params.has('crear');
 const sessionKey = practiceEntry ? 'session-practice' : 'session';
 let mode = 'local', client = transport(mode), urls = [];
 let session, state, screen, rendered, revision = 0, offset = 0;
-let sending = false, polling = false, online = true, timer, toast, sound, previousSecond;
+let sending = false, polling = false, online = true, timer, toast, sound;
+let warningClock, warningSecond, deliverySoundUntil = 0;
 let memoryDraft;
 function el(tag, props = {}, ...items) {
   const node = document.createElement(tag);
@@ -50,16 +51,22 @@ function onlinePage(title, detail, ...items) {
   page(title, detail, ...items);
   screen = 'online';
 }
-function notice(message) {
-  $('notice').textContent = message;
-  $('notice').hidden = false;
+function notice(message, heading) {
+  const banner = $('notice');
+  banner.replaceChildren(...(heading ? [el('strong', {}, heading), el('br')] : []), message);
+  banner.hidden = false;
   clearTimeout(toast);
-  toast = setTimeout(() => { $('notice').hidden = true; }, 5400);
+  toast = setTimeout(() => { banner.hidden = true; }, heading ? 8000 : 5400);
 }
 function deliveryNotice(names) {
   if (!names.length) return;
-  notice(names.join(', ') + (names.length === 1 ? ' ha entregado sus respuestas.' : ' han entregado sus respuestas.'));
-  beep(1);
+  notice(names.join(', ') + (names.length === 1 ? ' ha entregado sus respuestas.' : ' han entregado sus respuestas.'), 'Respuestas recibidas');
+  if (!prefs.sound || sound?.state !== 'running' || sound.currentTime < deliverySoundUntil) return;
+  const start = sound.currentTime;
+  [660, 825, 660, 990].forEach((frequency, index) => {
+    playTone(frequency, start + index * .34, index === 3 ? .46 : .25, .23);
+  });
+  deliverySoundUntil = start + 1.48;
 }
 function answerKey(event) {
   if (event.key !== 'Enter' || event.isComposing) return;
@@ -100,7 +107,7 @@ function menu() {
     card('Practicar en solitario', 'Juega a tu ritmo y revisa tus respuestas.', () => createForm('solo'))),
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
-    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.4', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
+    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.5', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
   page('Instrucciones del juego', '', panel(el('ol', {}, [
@@ -355,7 +362,6 @@ function roundView() {
   const local = draft();
   if (local) revision = Math.max(revision, local.revision);
   const values = local && local.revision > (state.own?.revision ?? 0) ? local.values : state.own?.values || [];
-  previousSecond = -1;
   const answersBox = state.me.plays ? panel(el('div', { id: 'answers', className: 'fields' },
     state.config.categories.map((name, i) => field(name, box(values[i] || '', { maxLength: 80, autocomplete: 'off', enterKeyHint: 'next', onkeydown: answerKey, oninput: capture })))),
     bar(button('Entregar', () => submitAnswer('submit'), true, { id: 'submit' }),
@@ -372,12 +378,26 @@ function unlockSound() {
   sound ??= new AudioContext();
   if (sound.state !== 'running') void sound.resume().catch(() => {});
 }
-function beep(seconds) {
+function playTone(frequency, start, duration, volume) {
+  const oscillator = sound.createOscillator();
+  const envelope = sound.createGain();
+  oscillator.type = 'triangle';
+  oscillator.frequency.value = frequency;
+  envelope.gain.setValueAtTime(.001, start);
+  envelope.gain.exponentialRampToValueAtTime(volume, start + .02);
+  envelope.gain.exponentialRampToValueAtTime(.001, start + duration);
+  oscillator.connect(envelope);
+  envelope.connect(sound.destination);
+  oscillator.start(start);
+  oscillator.stop(start + duration);
+  oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
+}
+function countdownWarning(clock, seconds) {
+  if (seconds < 1 || seconds > 5 || (warningClock === clock && warningSecond === seconds)) return;
   if (!prefs.sound || sound?.state !== 'running') return;
-  const osc = sound.createOscillator(), gain = sound.createGain(), now = sound.currentTime;
-  osc.frequency.value = seconds === 1 ? 820 : 520;
-  gain.gain.setValueAtTime(.09, now); gain.gain.exponentialRampToValueAtTime(.001, now + .18);
-  osc.connect(gain); gain.connect(sound.destination); osc.start(now); osc.stop(now + .18);
+  warningClock = clock;
+  warningSecond = seconds;
+  playTone(seconds === 1 ? 880 : 620, sound.currentTime, seconds === 1 ? .35 : .23, .17);
 }
 function updateClock() {
   if (!$('time') || state?.phase !== 'round') return;
@@ -392,7 +412,9 @@ function updateClock() {
   $('letter').textContent = intro > 3000 ? alphabet[Math.floor(now / 95) % alphabet.length] : state.round.letter;
   $('letter').classList.toggle('roulette', intro > 3000);
   $('time').textContent = seconds + ' s';
-  $('round-status').textContent = intro ? (intro > 3000 ? 'Sorteando la letra' : 'Preparados') : 'Ronda ' + state.round.number;
+  const letterName = displayLetter(state.round.letter);
+  const letterHint = intro <= 3000 && letterName !== state.round.letter ? ' · ' + letterName : '';
+  $('round-status').textContent = (intro ? (intro > 3000 ? 'Sorteando la letra' : 'Preparados') : 'Ronda ' + state.round.number) + letterHint;
   $('progress').value = intro ? state.config.seconds : remain / 1000;
   for (const control of document.querySelectorAll('#answers input, #submit, #stop')) control.disabled = !canWrite();
   const status = $('draft-status');
@@ -402,8 +424,7 @@ function updateClock() {
       : state.own ? 'Borrador recibido.' : 'Las respuestas se guardan mientras escribes.';
     if (status.textContent !== line) status.textContent = line;
   }
-  if (!intro && seconds !== previousSecond && seconds > 0 && seconds <= 5) beep(seconds);
-  previousSecond = intro ? -1 : seconds;
+  if (!intro) countdownWarning('local:' + state.round.deadline, seconds);
 }
 const statuses = { unique: 'Única', duplicate: 'Repetida', invalid: 'Incorrecta', empty: 'Vacía', pending: 'Pendiente' };
 function table(headers, rows) {
@@ -427,19 +448,24 @@ function answersTable(rows, reviewing, categoryNames) {
 function editCell(row, cell, index) {
   const value = box(cell.value, { maxLength: 80 }), group = box(cell.group, { maxLength: 80 });
   const valid = check(cell.valid || !cell.value), points = box(cell.override ?? '', { type: 'number', min: 0, max: 100 });
+  points.disabled = !valid.checked;
+  valid.addEventListener('change', () => { points.disabled = !valid.checked; });
   const reason = box(cell.reason, { maxLength: 160 }), round = state.round.id;
-  modal(state.config.categories[index] + ' · ' + row.name, el('form', { onsubmit: async event => {
+  modal(state.config.categories[index] + ' · ' + row.name,
+    text('Letra ' + displayLetter(state.round.letter) + ' · Puntuación actual: ' + cell.points + ' puntos'),
+    el('form', { onsubmit: async event => {
     event.preventDefault();
     if (await command('edit', { round, player: row.id, index, value: value.value, group: group.value, valid: valid.checked,
-      points: points.value === '' ? null : Number(points.value), reason: reason.value })) dialog.close();
+      points: !valid.checked || points.value === '' ? null : Number(points.value), reason: reason.value })) dialog.close();
   } }, fields(field('Respuesta', value), field('Equivalencia', group), field('Válida', valid),
     field('Puntuación manual', points), field('Motivo', reason)),
-  text('Introduce la misma equivalencia en las respuestas que deban contar como repetidas.'),
+  text('Una respuesta marcada como incorrecta vale 0 puntos. Introduce la misma equivalencia en las respuestas que deban contar como repetidas.'),
   bar(el('button', { type: 'submit' }, 'Guardar'), close())));
 }
 function reviewView() {
   main.replaceChildren(el('h1', {}, state.me.host ? 'Revisar ronda ' + state.round.number : 'Ronda cerrada'),
-    state.me.host ? panel(text('Letra ' + state.round.letter), answersTable(state.review, true, state.config.categories),
+    text('Letra ' + displayLetter(state.round.letter)),
+    state.me.host ? panel(answersTable(state.review, true, state.config.categories),
       text(state.config.correction === 'manual' ? 'Abre las respuestas pendientes para validarlas.' : 'Pulsa una respuesta para corregirla o agruparla. Al publicar se aceptan las propuestas pendientes.'),
       button('Confirmar y publicar', () => command('publish', { round: state.round.id })))
       : panel(text('El anfitrión está revisando las respuestas. La clasificación aparecerá cuando publique los resultados.')));
@@ -512,7 +538,8 @@ function resultButtons(item) {
     button('Compartir imagen', () => shareImage(item), true));
 }
 const onlineGame = onlineInterface({ el, button, panel, bar, fields, field, box, select, number, text, page: onlinePage,
-  back, notice, copy, read, write, ranking, modal, dialog, resultButtons, answerKey, deliveryNotice, isOnlinePage: () => screen === 'online' });
+  back, notice, copy, read, write, ranking, modal, dialog, resultButtons, answerKey, deliveryNotice, countdownWarning,
+  isOnlinePage: () => screen === 'online' });
 function openOnline() { onlineGame.menu(); }
 function resultsView() {
   const finished = state.phase === 'finished', result = state.results.at(-1), item = record();
@@ -520,9 +547,9 @@ function resultsView() {
     el('article', {}, el('strong', {}, row.place + '. ' + row.name), text(row.total + ' puntos')))) : null;
   const self = result.rows.find(row => row.id === state.me.id), place = state.ranking.find(row => row.id === state.me.id);
   main.replaceChildren(el('h1', {}, finished ? 'Clasificación final' : 'Resultados de la ronda ' + result.number),
-    text(self ? self.total + ' puntos en la ronda · ' + place.total + ' acumulados · Puesto ' + place.place : 'Letra ' + result.letter),
+    self && text(self.total + ' puntos en la ronda · ' + place.total + ' acumulados · Puesto ' + place.place),
     ...(podium ? [podium] : []), panel(el('h2', {}, 'Clasificación general'), ranking(state.ranking)),
-    panel(el('h2', {}, 'Respuestas · Ronda ' + result.number), answersTable(result.rows, false, result.categories)),
+    panel(el('h2', {}, 'Respuestas · Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter)), answersTable(result.rows, false, result.categories)),
     resultButtons(item),
     bar(state.me.host && (!finished || state.canTiebreak) && button(finished ? 'Jugar desempate' : 'Siguiente ronda', () => command('next')),
       button('Exportar JSON', () => exportResult(item), true), button('Compartir', () => share(item), true), back()));

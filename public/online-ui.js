@@ -1,5 +1,5 @@
 import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js';
-import { alphabet, categories, defaults, score } from './game.js';
+import { alphabet, categories, defaults, displayLetter, score } from './game.js';
 
 export function onlineInterface(ui, cloud = createCloud()) {
   const { el, button, panel, bar, fields, field, box, select, number, text, page, back, notice, copy,
@@ -188,8 +188,12 @@ export function onlineInterface(ui, cloud = createCloud()) {
     if (countdown && closed()) { renderRoom(); return; }
     if (countdown) {
       const end = deadline();
-      if (letter) letter.textContent = started() || state.meta.mode === 'deferred' ? round.letter || '—' : '—';
+      if (letter) letter.textContent = started() || state.meta.mode === 'deferred' ? displayLetter(round.letter) || '—' : '—';
       const canAnswer = started() && end != null && now < end && !state.own?.final;
+      const secondsLeft = Math.ceil((end - now) / 1000);
+      if (canAnswer && secondsLeft <= 5 && (state.meta.mode === 'live' || round.seconds)) {
+        ui.countdownWarning('online:' + state.code + ':' + state.current + ':' + end, secondsLeft);
+      }
       const format = milliseconds => {
         const total = Math.max(0, Math.ceil(milliseconds / 1000));
         return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
@@ -233,13 +237,16 @@ export function onlineInterface(ui, cloud = createCloud()) {
         !whose() && button('Estoy preparado', () => act(() => cloud.ready(state.code, true)))));
     } else if (state.published) {
       const result = state.results.at(-1);
-      panels.push(panel(el('h2', {}, 'Ronda ' + result.number), resultTable(result), ui.resultButtons({ title: state.meta.title, ranking: state.ranking })));
+      panels.push(panel(el('h2', {}, 'Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter)),
+        resultTable(result), ui.resultButtons({ title: state.meta.title, ranking: state.ranking })));
       if (whose() && state.meta.league) panels.push(panel(button('Registrar en la liga', () => act(() => cloud.linkResult(state), () => notice('Resultado registrado.')), true)));
     } else if (closed()) {
-      if (whose()) panels.push(panel(review ? reviewTable() : button('Revisar ronda', () => act(async () => {
+      const letter = state.round.letter && text('Letra ' + displayLetter(state.round.letter));
+      if (review && whose()) panels.push(panel(reviewTable()));
+      else if (whose()) panels.push(panel(letter, button('Revisar ronda', () => act(async () => {
         review = { ...await cloud.review(state), roundId: state.current };
       }, renderRoom))));
-      else panels.push(panel(text('Ronda cerrada. El anfitrión debe revisar y publicar los puntos.')));
+      else panels.push(panel(letter, text('Ronda cerrada. El anfitrión debe revisar y publicar los puntos.')));
     } else panels.push(roundForm());
     if (whose() && state.current && !state.published && (state.enhanced || state.deliveries)) {
       panels.push(panel(el('h2', {}, 'Entregas'), roster,
@@ -287,7 +294,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
       });
     };
     return panel(el('h2', {}, 'Ronda ' + Number(state.current) + ' · Letra ',
-      el('span', { id: 'online-letter' }, started() || state.meta.mode === 'deferred' ? state.round.letter : '—')),
+      el('span', { id: 'online-letter' }, started() || state.meta.mode === 'deferred' ? displayLetter(state.round.letter) || '—' : '—')),
       el('p', { id: 'online-clock' }),
       state.round.seconds && text('Plazo general hasta el ' + new Date(state.round.ends).toLocaleString('es-ES') + '.'),
       state.round.seconds && state.attempt == null ? button('Comenzar mi turno', () => act(() => cloud.startAttempt(state)),
@@ -315,22 +322,27 @@ export function onlineInterface(ui, cloud = createCloud()) {
   }
   function reviewTable() {
     const rows = score(state.meta, review);
-    return el('div', {}, el('h2', {}, 'Corregir respuestas'), rows.map(row => el('section', {},
+    const statuses = { unique: 'Única', duplicate: 'Repetida', invalid: 'Incorrecta', empty: 'Vacía' };
+    return el('div', {}, el('h2', {}, 'Corregir ronda ' + Number(state.current) + ' · Letra ' + displayLetter(review.letter)),
+      rows.map(row => el('section', {},
       el('h3', {}, row.name + ' · ' + row.total + ' puntos'),
       fields(row.cells.map((cell, index) => button(state.meta.categories[index] + ' · ' + (cell.value || '—')
-        + ' · ' + (cell.pending ? 'Pendiente' : cell.points + ' puntos'), () => edit(row, index), true))))),
+        + ' · ' + cell.points + ' puntos · ' + (cell.pending ? 'Pendiente' : statuses[cell.status]), () => edit(row, index), true))))),
     button('Publicar resultados', () => act(() => cloud.publish(state, review))));
   }
   function edit(row, index) {
     const cell = row.cells[index];
     const value = box(cell.value, { maxLength: 80 }), equivalent = box(cell.group, { maxLength: 80 });
-    const notes = box(cell.reason, { maxLength: 160 }), valid = el('input', { type: 'checkbox', checked: cell.valid });
-    const points = box(cell.override ?? '', { type: 'number', min: 0, max: 100, step: 1 });
-    ui.modal('Corregir · ' + state.meta.categories[index], el('form', { onsubmit: event => {
+    const notes = box(cell.reason, { maxLength: 160 });
+    const points = box(cell.override ?? '', { type: 'number', min: 0, max: 100, step: 1, disabled: !cell.valid });
+    const valid = el('input', { type: 'checkbox', checked: cell.valid, onchange: () => { points.disabled = !valid.checked; } });
+    ui.modal('Corregir · ' + state.meta.categories[index],
+      text('Letra ' + displayLetter(review.letter) + ' · Puntuación actual: ' + cell.points + ' puntos'),
+      el('form', { onsubmit: event => {
       event.preventDefault();
       const correction = { value: value.value.trim(), group: equivalent.value.trim(), valid: valid.checked, reason: notes.value.trim() };
       if (correction.value && !correction.valid && !correction.reason) return notice('Explica por qué la respuesta no es válida.');
-      if (points.value !== '') {
+      if (correction.valid && points.value !== '') {
         if (!correction.reason) return notice('Explica el cambio de puntuación.');
         correction.points = Number(points.value);
       }
@@ -338,7 +350,8 @@ export function onlineInterface(ui, cloud = createCloud()) {
       review.edits[row.id][index] = correction;
       ui.dialog.close(); renderRoom(true);
     } }, fields(field('Respuesta', value), field('Válida', valid), field('Equivalencia', equivalent),
-      field('Motivo', notes), field('Puntos manuales', points)), el('button', { type: 'submit' }, 'Guardar')));
+      field('Motivo', notes), field('Puntos manuales', points)), text('Una respuesta marcada como incorrecta vale 0 puntos.'),
+    el('button', { type: 'submit' }, 'Guardar')));
   }
   function createLeagueForm() {
     const name = alias(), title = box('', { required: true, maxLength: 60 });
