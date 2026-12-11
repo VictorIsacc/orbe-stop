@@ -1,5 +1,5 @@
 const prefix = 'orbe-stop:' + new URL(self.registration.scope).pathname + ':';
-const cacheName = prefix + 'v7';
+const cacheName = prefix + 'v8';
 const shell = ['./', './style.css', './app.js', './game.js', './rooms.js', './transport.js', './qr.js', './words.js',
   './online-ui.js', './cloud.js', './firebase-config.js',
   './manifest.webmanifest', './assets/logo.svg', './assets/icon-192.png', './assets/icon-512.png',
