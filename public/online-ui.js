@@ -1,12 +1,14 @@
 import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js';
-import { alphabet, categories, defaults, displayLetter, score } from './game.js';
+import { alphabet, categories, defaults, displayLetter, rouletteLetter, score } from './game.js?v=0.2.7';
+
+const personalDrawLength = 1400;
 
 export function onlineInterface(ui, cloud = createCloud()) {
   const { el, button, panel, bar, fields, field, box, select, number, text, page, back, notice, copy,
     read, write, ranking, isOnlinePage } = ui;
   let state, leagueState, review, poll, ticker, requestInProgress, draftTimer;
   let roundsFeed, roundsRetry, pendingRoundRefresh;
-  let roomViewKey;
+  let roomViewKey, personalDraw;
   const alias = () => box(read('online-alias', ''), { required: true, maxLength: 24 });
   const whose = () => state.meta.host === state.uid;
   const inviteAddress = () => read('online-public-pwa', '') || undefined;
@@ -25,6 +27,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
   function stopTimers() {
     clearViewTimers();
     roomViewKey = null;
+    personalDraw = null;
     clearTimeout(roundsRetry);
     roundsFeed?.controller.abort();
     roundsFeed = null;
@@ -178,6 +181,18 @@ export function onlineInterface(ui, cloud = createCloud()) {
       return el('li', {}, player.name + (status ? ' · ' + status : ''));
     });
   }
+  async function beginPersonalTurn() {
+    const turn = state;
+    if (Date.now() + personalDrawLength + turn.round.seconds * 1000 < turn.round.ends) {
+      personalDraw = turn;
+      updateRoundStatus();
+      await new Promise(resolve => setTimeout(resolve, personalDrawLength));
+      if (personalDraw !== turn) return;
+      personalDraw = null;
+      if (!isOnlinePage() || state !== turn || closed()) return;
+    }
+    return cloud.startAttempt(turn);
+  }
   function updateRoundStatus() {
     if (!isOnlinePage()) return stopTimers();
     const now = Date.now();
@@ -188,20 +203,30 @@ export function onlineInterface(ui, cloud = createCloud()) {
     if (countdown && closed()) { renderRoom(); return; }
     if (countdown) {
       const end = deadline();
-      if (letter) letter.textContent = started() || state.meta.mode === 'deferred' ? displayLetter(round.letter) || '—' : '—';
-      const clockRunning = started() && end != null && now < end;
+      const live = state.meta.mode === 'live';
+      const intro = round.starts - now;
+      const spinning = (live && intro > 3000) || personalDraw === state;
+      const shown = !spinning && (!live || intro <= 3000) ? round.letter : null;
+      const sign = spinning ? rouletteLetter(now) : shown || '—';
+      if (letter.textContent !== sign) letter.textContent = sign;
+      letter.className = 'letter' + (spinning ? ' roulette' : shown ? ' revealed' : '');
+      const heading = document.getElementById('online-round-heading');
+      const name = displayLetter(shown);
+      heading.textContent = 'Ronda ' + Number(state.current) + (name && name !== shown ? ' · ' + name : '');
+      const clockRunning = intro <= 0 && end != null && now < end;
       const canAnswer = clockRunning && !state.own?.final;
       const secondsLeft = Math.ceil((end - now) / 1000);
-      if (clockRunning && secondsLeft <= 5 && (state.meta.mode === 'live' || (round.seconds && canAnswer))) {
+      if (clockRunning && secondsLeft <= 5 && (live || (round.seconds && canAnswer))) {
         ui.countdownWarning('online:' + state.code + ':' + state.current + ':' + end, secondsLeft);
       }
       const format = milliseconds => {
         const total = Math.max(0, Math.ceil(milliseconds / 1000));
         return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
       };
-      if (starts) starts.disabled = now < round.starts || now + round.seconds * 1000 > round.ends;
-      countdown.textContent = now < round.starts ? 'Disponible en ' + Math.ceil((round.starts - now) / 1000) + ' s'
-        : state.own?.final ? 'Respuestas entregadas.' + (state.meta.mode === 'live' && clockRunning ? ' Quedan ' + format(end - now) : '')
+      if (starts) starts.disabled = personalDraw === state || intro > 0 || now + round.seconds * 1000 > round.ends;
+      countdown.textContent = spinning ? 'Sorteando la letra…'
+        : intro > 0 ? (live ? 'Preparados · ' : 'Disponible en ') + Math.ceil(intro / 1000) + ' s'
+        : state.own?.final ? 'Respuestas entregadas.' + (live && clockRunning ? ' Quedan ' + format(end - now) : '')
         : round.seconds && end == null ? (starts?.disabled ? 'Ya no queda tiempo suficiente para empezar.' : 'Tendrás ' + format(round.seconds * 1000) + ' desde que pulses Comenzar.')
         : round.seconds && now >= end ? 'Tu tiempo ha terminado. Se conservan las respuestas guardadas.'
         : state.meta.mode === 'deferred' && !round.seconds ? 'Hasta el ' + new Date(round.ends).toLocaleString('es-ES')
@@ -248,7 +273,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
         review = { ...await cloud.review(state), roundId: state.current };
       }, renderRoom))));
       else panels.push(panel(letter, text('Ronda cerrada. El anfitrión debe revisar y publicar los puntos.')));
-    } else panels.push(roundForm());
+    } else panels.push(...roundForm());
     if (whose() && state.current && !state.published && (state.enhanced || state.deliveries)) {
       panels.push(panel(el('h2', {}, 'Entregas'), roster,
         state.round.seconds && !closed() && button('Cerrar y revisar las respuestas', () => act(async () => {
@@ -273,7 +298,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
       if (!isOnlinePage()) return stopTimers();
       if (!document.hidden && !requestInProgress) void act(() => {}, () => refresh(state.code, true));
     }, state.meta.mode === 'deferred' ? (whose() ? 4000 : 12000) : state.published ? 8000 : 3000);
-    if (state.current && !state.published && !closed()) ticker = setInterval(updateRoundStatus, 500);
+    if (state.current && !state.published && !closed()) ticker = setInterval(updateRoundStatus, 125);
     updateRoundStatus();
   }
   function roundForm() {
@@ -294,16 +319,20 @@ export function onlineInterface(ui, cloud = createCloud()) {
         if (final) notice('Respuestas entregadas.');
       });
     };
-    return panel(el('h2', {}, 'Ronda ' + Number(state.current) + ' · Letra ',
-      el('span', { id: 'online-letter' }, started() || state.meta.mode === 'deferred' ? displayLetter(state.round.letter) || '—' : '—')),
-      el('p', { id: 'online-clock' }),
-      state.round.seconds && text('Plazo general hasta el ' + new Date(state.round.ends).toLocaleString('es-ES') + '.'),
-      state.round.seconds && state.attempt == null ? button('Comenzar mi turno', () => act(() => cloud.startAttempt(state)),
-        false, { id: 'online-start-attempt' })
-      : state.own?.final ? null : el('div', { id: 'online-answers' },
+    const header = el('section', { className: 'gamebar' },
+      el('div', { id: 'online-letter', className: 'letter', 'aria-label': 'Letra de la ronda' }, '—'),
+      el('div', {}, el('strong', { id: 'online-round-heading' }), el('div', { id: 'online-clock' })));
+    const timeLimit = state.round.seconds && text('Plazo general hasta el ' + new Date(state.round.ends).toLocaleString('es-ES') + '.');
+    let input;
+    if (state.round.seconds && state.attempt == null) {
+      input = button('Comenzar mi turno', () => act(beginPersonalTurn), false, { id: 'online-start-attempt' });
+    } else if (!state.own?.final) {
+      input = el('div', { id: 'online-answers' },
         fields(state.meta.categories.map((name, index) => field(name, controls[index]))),
         bar(button('Guardar borrador', () => submit(false), true), button('Entregar', () => submit(true)),
-          state.meta.early && button('¡STOP!', () => submit(true, true)))));
+          state.meta.early && button('¡STOP!', () => submit(true, true))));
+    }
+    return timeLimit || input ? [header, panel(timeLimit, input)] : [header];
   }
   function queueDraft(values, delay = 300) {
     const code = state.code, current = state.current;

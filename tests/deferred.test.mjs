@@ -159,14 +159,25 @@ test('actualizar entregas conserva el campo y avisa en cada uno de los últimos 
     members: { host: { name: 'Anfitrión' }, guest: { name: 'Invitado' } },
     round: { starts: time - 1000, ends: time + 300000, seconds: 60, letter: 'P' },
     enhanced: true, attempt: time, attempts: { host: time, guest: time }, stops: {}, ranking: [] };
-  let delivered = false;
+  let delivered = false, startedAt;
   const online = onlineInterface({ el, button: (label, action, secondary, props) => el('button', { action, ...props }, label),
     panel: wrap, bar: wrap, fields: wrap, field: wrap, text: wrap, page: (title, detail, ...items) => { roots.splice(0, roots.length, ...items); renders++; },
     box: (value, props) => el('input', { value, ...props }), read: key => key === 'online-room' ? code : null,
     back: () => null, notice: message => { throw new Error(message); }, deliveryNotice: names => alerts.push(names),
     countdownWarning: (clock, seconds) => warnings.push(seconds), isOnlinePage: () => true
-  }, { room: async () => ({ ...fixture, deliveries: delivered ? { guest: time } : {} }) });
+  }, {
+    room: async () => ({ ...fixture, deliveries: delivered ? { guest: time } : {} }),
+    startAttempt: async () => {
+      startedAt = currentTime;
+      fixture.attempt = currentTime;
+      fixture.round = { ...fixture.round, letter: 'L' };
+    }
+  });
   const wait = () => new Promise(resolve => setImmediate(resolve));
+  const refresh = async () => {
+    all().find(node => node.textContent === 'Actualizar').action();
+    await wait();
+  };
   try {
     online.menu();
     all().find(node => node.textContent === 'Volver a la última sala').action();
@@ -175,8 +186,7 @@ test('actualizar entregas conserva el campo y avisa en cada uno de los últimos 
     input.value = 'Pera';
     const rendered = renders;
     delivered = true;
-    all().find(node => node.textContent === 'Actualizar').action();
-    await wait();
+    await refresh();
     assert.equal(renders, rendered);
     assert.equal(all().find(node => node.tag === 'input'), input);
     assert.equal(input.value, 'Pera');
@@ -184,21 +194,44 @@ test('actualizar entregas conserva el campo y avisa en cada uno de los últimos 
     assert(all().some(node => node.textContent === 'Invitado · Entregado'));
     for (let second = 6; second >= 0; second--) {
       currentTime = time + (60 - second) * 1000;
-      all().find(node => node.textContent === 'Actualizar').action();
-      await wait();
+      await refresh();
     }
     assert.deepEqual(warnings, [5, 4, 3, 2, 1]);
     warnings.length = 0;
     fixture.meta.mode = 'live';
-    fixture.round = { starts: time - 1000, ends: time + 60000, letter: 'P' };
+    fixture.round = { starts: time, ends: time + 60000, letter: 'I' };
+    currentTime = time - 5000;
+    await refresh();
+    const sign = all().find(node => node.id === 'online-letter');
+    assert.equal(sign.className, 'letter roulette');
+    currentTime = time - 2900;
+    await refresh();
+    assert.equal(sign.className, 'letter revealed');
+    assert.equal(sign.textContent, 'I');
+    assert.equal(all().find(node => node.id === 'online-round-heading').textContent, 'Ronda 1 · I (i latina)');
     fixture.own = { final: true };
     for (let second = 6; second >= 1; second--) {
       currentTime = time + (60 - second) * 1000;
-      all().find(node => node.textContent === 'Actualizar').action();
-      await wait();
+      await refresh();
     }
     assert.deepEqual(warnings, [5, 4, 3, 2, 1]);
     assert.match(all().find(node => node.id === 'online-clock').textContent, /Respuestas entregadas\. Quedan 0:01/);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    fixture.meta.mode = 'deferred';
+    fixture.round = { starts: time - 1000, ends: time + 300000, seconds: 60 };
+    fixture.attempt = fixture.own = null;
+    await refresh();
+    const begin = all().find(node => node.id === 'online-start-attempt');
+    begin.action();
+    assert.equal(all().find(node => node.id === 'online-letter').className, 'letter roulette');
+    assert.equal(begin.disabled, true);
+    assert.equal(startedAt, undefined);
+    currentTime += 1400;
+    mock.timers.tick(1400);
+    await wait();
+    assert.equal(startedAt, currentTime);
+    assert.equal(all().find(node => node.id === 'online-letter').className, 'letter revealed');
+    assert.equal(all().find(node => node.id === 'online-clock').textContent, 'Quedan 1:00');
   } finally {
     online.stopTimers();
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);

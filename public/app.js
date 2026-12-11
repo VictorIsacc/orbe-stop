@@ -1,8 +1,8 @@
-import { alphabet, categories, defaults, displayLetter } from './game.js';
+import { alphabet, categories, defaults, displayLetter, rouletteLetter } from './game.js?v=0.2.7';
 import { read, transport, write } from './transport.js';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
-import { onlineInterface } from './online-ui.js?v=0.2.6';
+import { onlineInterface } from './online-ui.js?v=0.2.7';
 import { whatsappURL } from './cloud.js';
 import { playCountdown, playDelivery } from './sounds.js';
 
@@ -120,7 +120,7 @@ function menu() {
     card('Practicar en solitario', 'Juega a tu ritmo y revisa tus respuestas.', () => createForm('solo'))),
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
-    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.6', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
+    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.7', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
   page('Instrucciones del juego', '', panel(el('ol', {}, [
@@ -412,8 +412,9 @@ function updateClock() {
     const summary = delivered.length + ' de ' + state.members.filter(player => player.plays).length + ' jugadores han entregado.';
     if (deliveries.textContent !== summary) deliveries.textContent = summary;
   }
-  $('letter').textContent = intro > 3000 ? alphabet[Math.floor(now / 95) % alphabet.length] : state.round.letter;
+  $('letter').textContent = intro > 3000 ? rouletteLetter(now) : state.round.letter;
   $('letter').classList.toggle('roulette', intro > 3000);
+  $('letter').classList.toggle('revealed', intro <= 3000);
   $('time').textContent = seconds + ' s';
   const letterName = displayLetter(state.round.letter);
   const letterHint = intro <= 3000 && letterName !== state.round.letter ? ' · ' + letterName : '';

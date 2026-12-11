@@ -35,6 +35,8 @@
 
 ## Decisiones para retomar
 
+- STOP 0.2.7 lleva el cartel octogonal con letras en movimiento al juego por Internet. En directo usa la cuenta atrás de la sala. En diferido, el sorteo al pulsar «Comenzar mi turno» ocurre antes de registrar el inicio, siempre que quede margen. El cartel pasa de rojo a dorado al fijar la letra, también en la partida local.
+
 - STOP 0.2.6 fuerza la actualización de los módulos del sonido al navegar con conexión y conserva esos recursos para jugar sin Internet. «Ajustes → Probar sonido» reproduce el aviso de cuatro notas y la cuenta atrás. En directo, terminar de escribir o entregar antes de tiempo mantiene el contador de la ronda común hasta el cierre.
 
 - STOP 0.2.5 distingue el aviso de entrega con cuatro notas y muestra quién respondió bajo el título «Respuestas recibidas». Avisa cada segundo durante los últimos cinco de las rondas en directo y de los turnos individuales en diferido. El sonido se puede desactivar en Ajustes. La revisión muestra puntos por respuesta, incluso si es provisional, y asigna cero al marcarla como incorrecta. La letra figura durante la ronda, en la revisión y en los resultados, con nombres para distinguir I y L.

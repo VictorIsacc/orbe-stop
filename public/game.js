@@ -8,6 +8,7 @@ export const defaults = {
 };
 export const roundClosed = (round, now) => now >= round.deadline;
 export const displayLetter = letter => ({ I: 'I (i latina)', L: 'L (ele)' }[letter] || letter);
+export const rouletteLetter = now => alphabet[Math.floor(now / 95) % alphabet.length];
 export const clean = (value, limit = 80) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 export function normalize(value) {
   return value.trim().toLocaleLowerCase('es-ES').replace(/\s+/gu, ' ')
