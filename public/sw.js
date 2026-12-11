@@ -1,12 +1,14 @@
 const prefix = 'orbe-stop:' + new URL(self.registration.scope).pathname + ':';
-const cacheName = prefix + 'v6';
+const cacheName = prefix + 'v7';
 const shell = ['./', './style.css', './app.js', './game.js', './rooms.js', './transport.js', './qr.js', './words.js',
   './online-ui.js', './cloud.js', './firebase-config.js',
   './manifest.webmanifest', './assets/logo.svg', './assets/icon-192.png', './assets/icon-512.png',
   './assets/icon-maskable.png', './assets/apple-touch.png', './assets/share.png'];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)));
+  event.waitUntil(caches.open(cacheName)
+    .then(cache => cache.addAll(shell.map(path => new Request(new URL(path, self.registration.scope), { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith(prefix) && key !== cacheName)

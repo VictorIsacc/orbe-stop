@@ -72,6 +72,56 @@ test('el extra es opcional y una respuesta incorrecta no lo bloquea', () => {
   assert.deepEqual(score(config, round).map(row => row.total), [0, 0, 0]);
 });
 
+test('el anfitrión recupera las dos entregas de una ronda anterior al vencer el plazo', async () => {
+  const prefix = '/stopV1/rooms/' + code;
+  const deadline = now + 60000;
+  const inputPath = prefix + '/inputs/01';
+  const own = { final: true, values: ['Pera'] };
+  const guest = { final: true, values: ['Plátano'] };
+  const saved = new Map([
+    [prefix + '/meta', { ...settings({ categories: ['Fruta'] }), host: who, mode: 'deferred', expiresAt: now + 600000 }],
+    [prefix + '/members', { host: { name: 'Anfitrión', joinedAt: now - 1000 }, guest: { name: 'Invitado', joinedAt: now } }],
+    [prefix + '/rounds', { '01': { starts: now - 1000, ends: deadline, letter: 'P' } }],
+    [prefix + '/deliveries/01', { host: now }],
+    [inputPath + '/host', own], [inputPath, { host: own, guest }]
+  ]);
+  let time = now;
+  let permitted = true;
+  const writes = [];
+  const reads = [];
+  const cloud = createCloud({
+    config: { apiKey: 'fixture', projectId: 'demo-test', databaseURL: 'https://db.example.test' },
+    storage: { getItem: () => JSON.stringify({ uid: who, token: 'test-token', expires: now + 240000 }) },
+    time: () => time,
+    http: async (target, options) => {
+      const path = target.pathname.replace(/\.json$/, '');
+      if (options.method) {
+        writes.push(JSON.parse(options.body));
+        return new Response(null, { status: 204 });
+      }
+      reads.push(path);
+      if (path === '/stopV1/timedRounds' && !permitted) return Response.json({ error: 'Permission denied' }, { status: 403 });
+      return Response.json(saved.get(path) ?? null);
+    }
+  });
+  permitted = false;
+  const state = await cloud.room(code);
+  const data = { letter: 'P', seconds: 30, until: deadline };
+  const lobby = { ...state, current: null };
+  await assert.rejects(cloud.schedule(lobby, data), /Firebase aún no permite los turnos individuales/);
+  assert.equal(writes.length, 0);
+  permitted = true;
+  await cloud.schedule(lobby, data);
+  assert.equal(writes[0]['rounds/01'].seconds, 30);
+  assert.equal(writes[0]['letters/01'], 'P');
+  assert(!reads.includes(inputPath));
+  time = deadline;
+  const closed = await cloud.room(code);
+  assert.deepEqual(closed.deliveries, { host: now, guest: deadline });
+  const review = await cloud.review(closed);
+  assert.deepEqual(review.entries.guest.values, guest.values);
+});
+
 test('actualizar entregas conserva el mismo campo de respuesta y avisa al anfitrión', async () => {
   const roots = [];
   const alerts = [];

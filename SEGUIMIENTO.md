@@ -35,7 +35,9 @@
 
 ## Decisiones para retomar
 
-- La versión 0.2.3 mantiene los campos de respuesta al refrescar la sala, añade avisos de entrega, un turno individual en diferido y un extra opcional para la única respuesta válida aunque otros hayan escrito respuestas incorrectas. Publicar las reglas actualizadas de Firebase y comprobar un turno completo en PWA y APK son los pasos necesarios para validar el modo diferido en producción.
+- En la prueba del 11/12/2026, ambas respuestas definitivas quedaron guardadas con una sola confirmación de entrega. La ronda en diferido tenía el formato anterior, con plazo general y sin turno individual. STOP 0.2.4 impide que el cliente actualizado vuelva a crear ese formato, actualiza la caché de la PWA sin cerrar todas las ventanas y recupera las entregas antiguas para el anfitrión al cerrar el plazo. Prueba simulada de ambos formatos añadida. Sigue pendiente repetir la prueba con dos dispositivos en Firebase.
+
+- La versión 0.2.3 mantiene los campos de respuesta al refrescar la sala, añade avisos de entrega, un turno individual en diferido y un extra opcional para la única respuesta válida aunque otros hayan escrito respuestas incorrectas. Las reglas actualizadas quedaron publicadas y se verificaron al recargar la consola. Falta comprobar un turno completo en PWA y APK.
 
 - Incorporar a la PWA una guía completa y consultable desde el menú, con el contenido y la organización de la guía incluida en el APK. El usuario ha pedido dejar esta mejora para otra sesión.
 

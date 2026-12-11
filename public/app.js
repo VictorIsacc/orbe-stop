@@ -100,7 +100,7 @@ function menu() {
     card('Practicar en solitario', 'Juega a tu ritmo y revisa tus respuestas.', () => createForm('solo'))),
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
-    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.1.0', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
+    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.4', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
   page('Instrucciones del juego', '', panel(el('ol', {}, [
@@ -516,59 +516,136 @@ const onlineGame = onlineInterface({ el, button, panel, bar, fields, field, box,
 function openOnline() { onlineGame.menu(); }
 function resultsView() {
   const finished = state.phase === 'finished', result = state.results.at(-1), item = record();
-  const podium = finished ? el('div', { className: 'podium' }, state.ranking.filter(row => row.place <= 3).map(row =>
-    el('article', {}, el('strong', {}, row.place + '. ' + row.name), text(row.total + ' puntos')))) : null;
-  const self = result.rows.find(row => row.id === state.me.id), place = state.ranking.find(row => row.id === state.me.id);
-  main.replaceChildren(el('h1', {}, finished ? 'Clasificación final' : 'Resultados de la ronda ' + result.number),
-    text(self ? self.total + ' puntos en la ronda · ' + place.total + ' acumulados · Puesto ' + place.place : 'Letra ' + result.letter),
-    ...(podium ? [podium] : []), panel(el('h2', {}, 'Clasificación general'), ranking(state.ranking)),
-    panel(el('h2', {}, 'Respuestas · Ronda ' + result.number), answersTable(result.rows, false, result.categories)),
-    resultButtons(item),
-    bar(state.me.host && (!finished || state.canTiebreak) && button(finished ? 'Jugar desempate' : 'Siguiente ronda', () => command('next')),
-      button('Exportar JSON', () => exportResult(item), true), button('Compartir', () => share(item), true), back()));
+  const podium = finished ? el('div', { c…3853 tokens truncated…ime() >= round.ends)))) {
+      letter = await access(path + '/letters/' + current);
+    }
+    return { code, uid: who.uid, meta, members: members || {}, rounds: rounds || {}, stops: stops || {},
+      current, round: letter ? { ...round, letter } : round, own, enhanced, attempt, attempts, deliveries, earlyReview,
+      results, published: published?.[current] != null, ranking: standings(results) };
+  }
+  async function ready(code, ready) {
+    const who = await authenticate();
+    await access(roomPath(code) + '/members/' + who.uid + '/ready', 'PUT', !!ready);
+  }
+  async function schedule(state, data) {
+    const previous = state.current ? Number(state.current) : 0;
+    check(previous < 28, 'Esta sala admite un máximo de 28 rondas.');
+    check(!state.current || state.published, 'Publica la ronda anterior antes de abrir otra.');
+    if (!state.current && state.meta.mode === 'live') {
+      const members = Object.values(state.members);
+      check(members.length >= 2 && members.every(player => player.ready), 'Espera a que haya al menos dos jugadores y todos estén preparados.');
+    }
+    const start = time() + (state.meta.mode === 'live' ? 10000 : 6000);
+    const letter = clean(data.letter, 1).toUpperCase();
+    check(alphabet.includes(letter) && letter.length === 1, 'Introduce una letra.');
+    const end = state.meta.mode === 'deferred' ? Number(data.until) : start + 1000 * Number(data.seconds);
+    check(Number.isFinite(end) && end > start && end <= state.meta.expiresAt, 'Elige un plazo válido dentro de los próximos 30 días.');
+    const seconds = Number(data.seconds);
+    check(Number.isInteger(seconds) && seconds >= 10 && seconds <= 300, 'La ronda debe durar de 10 a 300 segundos.');
+    const key = roundKey(previous + 1);
+    const path = roomPath(state.code);
+    if (state.meta.mode === 'deferred') {
+      check(await supportsTimedRounds(true), 'Firebase aún no permite los turnos individuales. Comprueba las reglas publicadas y vuelve a abrir la ronda.');
+      check(end - start >= seconds * 1000, 'El plazo general debe permitir completar todo el tiempo de juego.');
+      await access(path, 'PATCH', { ['rounds/' + key]: { starts: start, ends: end, seconds }, ['letters/' + key]: letter });
+    } else await access(path + '/rounds/' + key, 'PUT', { letter, starts: start, ends: end });
+  }
+  async function startAttempt(state) {
+    check(state.round.seconds && state.attempt == null && !state.earlyReview, 'El turno ya ha empezado o la ronda está cerrada.');
+    await access(roomPath(state.code) + '/attempts/' + state.current + '/' + state.uid, 'PUT', serverTime);
+  }
+  async function openReview(state) {
+    const fresh = await room(state.code);
+    check(fresh.current === state.current && fresh.round.seconds && allFinished(fresh, time()),
+      'Todavía quedan jugadores con el turno pendiente.');
+    if (!fresh.earlyReview && time() < fresh.round.ends) {
+      await access(roomPath(state.code) + '/reviewOpened/' + state.current, 'PUT', serverTime);
+    }
+  }
+  async function submit(state, raw, { final = false, stop = false } = {}) {
+    check(roundId(state.current), 'Aún no hay ronda.');
+    const values = answers(raw, state.meta.categories.length);
+    check(!stop || values.every(Boolean), 'Completa todas las categorías para pulsar STOP.');
+    const payload = { values, final: stop || final, revision: (state.own?.revision || 0) + 1 };
+    const path = roomPath(state.code);
+    const input = 'inputs/' + state.current + '/' + state.uid;
+    const recordDelivery = state.enhanced || !!state.round?.seconds;
+    if (stop || (payload.final && recordDelivery)) {
+      const patch = { [input]: payload };
+      if (stop) patch['stops/' + state.current] = state.uid;
+      if (recordDelivery) patch['deliveries/' + state.current + '/' + state.uid] = serverTime;
+      await access(path, 'PATCH', patch);
+    } else await access(path + '/' + input, 'PUT', payload);
+    return payload;
+  }
+  async function review(state) {
+    const path = roomPath(state.code) + '/inputs/' + state.current;
+    const early = state.earlyReview && time() < state.round.ends;
+    const round = {
+      letter: state.round.letter, entries: {}, edits: {},
+      players: Object.entries(state.members).filter(([, member]) => member.joinedAt <= state.round.ends)
+        .filter(([uid]) => !early || finishedAttempt(state, uid, time()))
+        .map(([uid, member]) => ({ id: uid, name: member.name }))
+    };
+    const inputs = early ? Object.fromEntries(await Promise.all(round.players.map(async player =>
+      [player.id, await access(path + '/' + player.id)]))) : await access(path);
+    for (const [uid, submission] of Object.entries(inputs || {})) {
+      if (!submission) continue;
+      round.entries[uid] = { values: answers(submission.values, state.meta.categories.length) };
+    }
+    return round;
+  }
+  async function publish(state, review) {
+    const rows = score(state.meta, review);
+    check(state.meta.correction !== 'manual' || !rows.some(row => row.cells.some(cell => cell.pending)),
+      'Valida las respuestas pendientes antes de publicar.');
+    for (const row of rows) for (const cell of row.cells) cell.pending = false;
+    const payload = { id: state.current, number: Number(state.current), letter: review.letter, categories: state.meta.categories, rows };
+    const path = roomPath(state.code);
+    const result = { payload: JSON.stringify(payload), publishedAt: serverTime };
+    if (state.meta.league) {
+      // The record is already durable when the league index is linked. A retry can just add that link.
+      await access(path + '/results/' + state.current, 'PUT', result);
+      await linkResult(state);
+    } else await access(path + '/results/' + state.current, 'PUT', result);
+  }
+  async function linkResult(state) {
+    const link = leaguePath(state.meta.league) + '/matches/' + state.code + '/' + state.current;
+    try { await access(link, 'PUT', true); }
+    catch (error) { if (await access(link) !== true) throw error; }
+  }
+  async function createLeague(data) {
+    const who = await authenticate();
+    const code = id();
+    const title = clean(data.title, 60);
+    check(title, 'Escribe el nombre de la liga o campeonato.');
+    await access(leaguePath(code), 'PATCH', {
+      meta: { owner: who.uid, title, kind: data.kind === 'championship' ? 'championship' : 'league', createdAt: serverTime },
+      ['members/' + who.uid]: { name: alias(data.name), joinedAt: serverTime }
+    });
+    return code;
+  }
+  async function joinLeague(code, name) {
+    const who = await authenticate();
+    const path = leaguePath(code);
+    const own = await access(path + '/members/' + who.uid).catch(error => {
+      if (error.status === 401 || error.status === 403) return null;
+      throw error;
+    });
+    if (!own) await access(path + '/members/' + who.uid, 'PUT', { name: alias(name), joinedAt: serverTime });
+    return code;
+  }
+  async function league(code) {
+    const path = leaguePath(code);
+    const [meta, matches] = await Promise.all([access(path + '/meta'), access(path + '/matches')]);
+    check(meta, 'No se encuentra la liga.');
+    const results = [];
+    for (const [room, rounds] of Object.entries(matches || {})) {
+      check(roomId(room), 'La liga contiene una referencia no válida.');
+      const snapshots = await access(roomPath(room) + '/results');
+      for (const round of Object.keys(rounds)) if (snapshots?.[round]) results.push(JSON.parse(snapshots[round].payload));
+    }
+    return { code, meta, uid: (await authenticate()).uid, ranking: standings(results), count: results.length };
+  }
+  return { createRoom, joinRoom, room, watchRounds, ready, schedule, startAttempt, openReview, submit, review, publish, linkResult, createLeague, joinLeague, league };
 }
-function historyView() {
-  const saved = read('history', []);
-  page('Historial de partidas', 'Partidas terminadas en este navegador.', panel(
-    saved.length ? saved.map(item => panel(el('h2', {}, item.title), text(new Date(item.date).toLocaleString('es-ES')),
-      ranking(item.ranking), bar(button('Exportar JSON', () => exportResult(item), true), button('Compartir', () => share(item), true)))) :
-      text('Todavía no hay partidas guardadas.')), bar(back()));
-}
-function stats() {
-  const played = read('history', []).map(item => ({ item, row: item.ranking.find(row => row.id === item.player) })).filter(({ row }) => row);
-  const rounds = played.reduce((sum, { item }) => sum + item.results.length, 0), total = played.reduce((sum, { row }) => sum + row.total, 0);
-  page('Estadísticas', 'Datos del historial de este navegador.', panel(el('ul', {}, [
-    'Partidas jugadas · ' + played.length, 'Rondas · ' + rounds, 'Puntos · ' + total,
-    'Media por ronda · ' + (rounds ? (total / rounds).toLocaleString('es-ES', { maximumFractionDigits: 1 }) : '0')
-  ].map(line => el('li', {}, line)))), bar(back()));
-}
-$('home').addEventListener('click', menu);
-$('settings').addEventListener('click', preferences);
-$('theme').addEventListener('click', () => {
-  prefs.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; applyPrefs();
-});
-document.addEventListener('pointerdown', unlockSound, { passive: true });
-document.addEventListener('keydown', unlockSound, { passive: true });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void sendDraft(); else void poll(); });
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
-setInterval(poll, 750);
-setInterval(updateClock, 100);
-applyPrefs();
-if (window.isSecureContext && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(error => console.warn('Modo sin conexión:', error.message));
-}
-const saved = read(sessionKey, null);
-if (onlineInvitation || leagueInvitation || android && params.has('online')) {
-  onlineGame.menu(onlineInvitation, leagueInvitation);
-} else if (saved && (!invitation || saved.code === invitation.toUpperCase())) {
-  menu();
-  enter(saved.mode, { action: 'state', code: saved.code }, saved).catch(() => {
-    if (invitation) joinForm(invitation);
-    else if (practiceEntry) createForm('solo');
-    else if (hostEntry) createForm('local');
-    else notice('No se pudo recuperar la última partida. Comprueba que el servidor esté abierto.');
-  });
-} else if (invitation) joinForm(invitation);
-else if (practiceEntry) createForm('solo');
-else if (hostEntry) createForm('local');
-else menu();

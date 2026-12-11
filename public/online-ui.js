@@ -166,7 +166,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
       event.preventDefault();
       const chosen = letter.value.trim() || alphabet[crypto.getRandomValues(new Uint8Array(1))[0] % alphabet.length];
       void act(() => cloud.schedule(state, { letter: chosen, seconds: Number(seconds.value), until: new Date(end.value).getTime() }));
-    } }, fields(field('Letra', letter), !deferred || state.enhanced ? field(deferred ? 'Segundos por jugador' : 'Segundos', seconds) : null,
+    } }, fields(field('Letra', letter), field(deferred ? 'Segundos por jugador' : 'Segundos', seconds),
       deferred && field('Fecha y hora límite de la ronda', end)),
     el('button', { type: 'submit' }, 'Abrir ronda'));
   }
@@ -241,7 +241,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
       }, renderRoom))));
       else panels.push(panel(text('Ronda cerrada. El anfitrión debe revisar y publicar los puntos.')));
     } else panels.push(roundForm());
-    if (whose() && state.current && !state.published && state.enhanced) {
+    if (whose() && state.current && !state.published && (state.enhanced || state.deliveries)) {
       panels.push(panel(el('h2', {}, 'Entregas'), roster,
         state.round.seconds && !closed() && button('Cerrar y revisar las respuestas', () => act(async () => {
           await cloud.openReview(state);
@@ -252,7 +252,10 @@ export function onlineInterface(ui, cloud = createCloud()) {
     }
     if (whose() && (!state.current || state.published)) panels.push(panel(el('h2', {}, 'Siguiente ronda'), scheduleForm()));
     if (whose() && state.meta.mode === 'deferred' && !state.enhanced) {
-      panels.push(panel(text('Publica las reglas de Firebase de STOP 0.2.3 para activar el contador por jugador en las rondas nuevas.')));
+      panels.push(panel(text('Si Firebase impide abrir la ronda, comprueba que estén publicadas las reglas con turnos individuales.')));
+    }
+    if (whose() && !state.published && state.round && state.meta.mode === 'deferred' && !state.round.seconds && !closed()) {
+      panels.push(panel(text('Esta ronda se abrió con el formato anterior. La corrección se habilita al llegar la hora límite.')));
     }
     if (state.current && !state.published && state.meta.mode === 'deferred') panels.push(panel(invitation));
     if (state.ranking.length) panels.push(panel(el('h2', {}, 'Clasificación acumulada'), ranking(state.ranking)));
@@ -278,7 +281,10 @@ export function onlineInterface(ui, cloud = createCloud()) {
     const submit = (final, stop = false) => {
       clearTimeout(draftTimer);
       if (requestInProgress) return notice('Espera a que termine el guardado.');
-      void act(() => cloud.submit(state, controls.map(control => control.value), { final, stop }));
+      void act(async () => {
+        await cloud.submit(state, controls.map(control => control.value), { final, stop });
+        if (final) notice('Respuestas entregadas.');
+      });
     };
     return panel(el('h2', {}, 'Ronda ' + Number(state.current) + ' · Letra ',
       el('span', { id: 'online-letter' }, started() || state.meta.mode === 'deferred' ? state.round.letter : '—')),
