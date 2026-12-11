@@ -188,6 +188,17 @@ test('actualizar entregas conserva el campo y avisa en cada uno de los últimos 
       await wait();
     }
     assert.deepEqual(warnings, [5, 4, 3, 2, 1]);
+    warnings.length = 0;
+    fixture.meta.mode = 'live';
+    fixture.round = { starts: time - 1000, ends: time + 60000, letter: 'P' };
+    fixture.own = { final: true };
+    for (let second = 6; second >= 1; second--) {
+      currentTime = time + (60 - second) * 1000;
+      all().find(node => node.textContent === 'Actualizar').action();
+      await wait();
+    }
+    assert.deepEqual(warnings, [5, 4, 3, 2, 1]);
+    assert.match(all().find(node => node.id === 'online-clock').textContent, /Respuestas entregadas\. Quedan 0:01/);
   } finally {
     online.stopTimers();
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);

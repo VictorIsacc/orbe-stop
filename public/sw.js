@@ -1,7 +1,7 @@
 const prefix = 'orbe-stop:' + new URL(self.registration.scope).pathname + ':';
-const cacheName = prefix + 'v9';
-const shell = ['./', './style.css', './app.js', './game.js', './rooms.js', './transport.js', './qr.js', './words.js',
-  './online-ui.js', './cloud.js', './firebase-config.js',
+const cacheName = prefix + 'v10';
+const shell = ['./', './style.css', './app.js?v=0.2.6', './game.js', './rooms.js', './transport.js', './qr.js', './words.js',
+  './online-ui.js?v=0.2.6', './cloud.js', './firebase-config.js', './sounds.js',
   './manifest.webmanifest', './assets/logo.svg', './assets/icon-192.png', './assets/icon-512.png',
   './assets/icon-maskable.png', './assets/apple-touch.png', './assets/share.png'];
 
@@ -22,7 +22,7 @@ self.addEventListener('fetch', event => {
     || url.pathname.startsWith(scope.pathname + 'api/')) return;
   event.respondWith(caches.open(cacheName).then(async cache => {
     if (request.mode === 'navigate') {
-      try { return await fetch(request); } catch { return (await cache.match('./')) || Response.error(); }
+      try { return await fetch(request, { cache: 'no-cache' }); } catch { return (await cache.match('./')) || Response.error(); }
     }
     return (await cache.match(request)) || fetch(request);
   }));

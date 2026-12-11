@@ -2,8 +2,9 @@ import { alphabet, categories, defaults, displayLetter } from './game.js';
 import { read, transport, write } from './transport.js';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
-import { onlineInterface } from './online-ui.js';
+import { onlineInterface } from './online-ui.js?v=0.2.6';
 import { whatsappURL } from './cloud.js';
+import { playCountdown, playDelivery } from './sounds.js';
 
 const $ = id => document.getElementById(id);
 const main = $('main');
@@ -20,7 +21,7 @@ const sessionKey = practiceEntry ? 'session-practice' : 'session';
 let mode = 'local', client = transport(mode), urls = [];
 let session, state, screen, rendered, revision = 0, offset = 0;
 let sending = false, polling = false, online = true, timer, toast, sound;
-let warningClock, warningSecond, deliverySoundUntil = 0;
+let warningClock, warningSecond, deliverySoundUntil = 0, previewSoundUntil = 0;
 let memoryDraft;
 function el(tag, props = {}, ...items) {
   const node = document.createElement(tag);
@@ -62,11 +63,7 @@ function deliveryNotice(names) {
   if (!names.length) return;
   notice(names.join(', ') + (names.length === 1 ? ' ha entregado sus respuestas.' : ' han entregado sus respuestas.'), 'Respuestas recibidas');
   if (!prefs.sound || sound?.state !== 'running' || sound.currentTime < deliverySoundUntil) return;
-  const start = sound.currentTime;
-  [660, 825, 660, 990].forEach((frequency, index) => {
-    playTone(frequency, start + index * .34, index === 3 ? .46 : .25, .23);
-  });
-  deliverySoundUntil = start + 1.48;
+  deliverySoundUntil = playDelivery(sound);
 }
 function answerKey(event) {
   if (event.key !== 'Enter' || event.isComposing) return;
@@ -91,8 +88,24 @@ function preferences() {
   const theme = select([['auto','Seguir el dispositivo'], ['light','Claro'], ['dark','Oscuro']], prefs.theme);
   const zoom = select([['100','100 %'], ['115','115 %'], ['130','130 %']], prefs.zoom);
   const audio = check(prefs.sound);
+  const feedback = el('p', { role: 'status' });
+  const preview = button('Probar sonido', async () => {
+    try {
+      await activateSound();
+      if (sound?.state !== 'running') throw new Error('Audio no disponible');
+      if (sound.currentTime < previewSoundUntil) return;
+      const afterDelivery = playDelivery(sound);
+      for (let second = 5; second >= 1; second--) {
+        previewSoundUntil = playCountdown(sound, second, afterDelivery + .4 + (5 - second));
+      }
+      feedback.textContent = 'Suenan cuatro notas de entrega, seguidas de la cuenta atrás de cinco segundos.';
+    } catch {
+      feedback.textContent = 'No se pudo iniciar el sonido. Comprueba el volumen multimedia del dispositivo.';
+    }
+  }, true);
   modal('Configuración', fields(field('Tema', theme), field('Tamaño de letra', zoom), field('Avisos sonoros', audio)),
-    bar(button('Guardar', () => { Object.assign(prefs, { theme: theme.value, zoom: zoom.value, sound: audio.checked }); applyPrefs(); dialog.close(); }), close()));
+    bar(button('Guardar', () => { Object.assign(prefs, { theme: theme.value, zoom: zoom.value, sound: audio.checked }); applyPrefs(); dialog.close(); }),
+      preview, close()), feedback);
 }
 function menu() {
   onlineGame.stopTimers();
@@ -107,7 +120,7 @@ function menu() {
     card('Practicar en solitario', 'Juega a tu ritmo y revisa tus respuestas.', () => createForm('solo'))),
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
-    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.5', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
+    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.6', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
   page('Instrucciones del juego', '', panel(el('ol', {}, [
@@ -373,31 +386,21 @@ function roundView() {
     ...(state.me.host && !state.solo ? [panel(el('p', { id: 'lan-deliveries' }))] : []));
   updateClock();
 }
-function unlockSound() {
-  if (!prefs.sound || !window.AudioContext) return;
-  sound ??= new AudioContext();
-  if (sound.state !== 'running') void sound.resume().catch(() => {});
+async function activateSound() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  sound ??= new Audio();
+  if (sound.state !== 'running') await sound.resume();
 }
-function playTone(frequency, start, duration, volume) {
-  const oscillator = sound.createOscillator();
-  const envelope = sound.createGain();
-  oscillator.type = 'triangle';
-  oscillator.frequency.value = frequency;
-  envelope.gain.setValueAtTime(.001, start);
-  envelope.gain.exponentialRampToValueAtTime(volume, start + .02);
-  envelope.gain.exponentialRampToValueAtTime(.001, start + duration);
-  oscillator.connect(envelope);
-  envelope.connect(sound.destination);
-  oscillator.start(start);
-  oscillator.stop(start + duration);
-  oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
+function unlockSound() {
+  if (prefs.sound) void activateSound().catch(() => {});
 }
 function countdownWarning(clock, seconds) {
-  if (seconds < 1 || seconds > 5 || (warningClock === clock && warningSecond === seconds)) return;
+  if (seconds < 1 || seconds > 5 || (warningClock === clock && warningSecond <= seconds)) return;
   if (!prefs.sound || sound?.state !== 'running') return;
   warningClock = clock;
   warningSecond = seconds;
-  playTone(seconds === 1 ? 880 : 620, sound.currentTime, seconds === 1 ? .35 : .23, .17);
+  playCountdown(sound, seconds);
 }
 function updateClock() {
   if (!$('time') || state?.phase !== 'round') return;

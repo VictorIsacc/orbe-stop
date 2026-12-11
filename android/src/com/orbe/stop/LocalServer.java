@@ -26,7 +26,7 @@ final class LocalServer implements AutoCloseable {
     static final String LOOPBACK = "127.0.0.1";
     static final String[] ASSETS = {
         "index.html", "style.css", "app.js", "game.js", "rooms.js", "transport.js", "qr.js",
-        "words.js", "online-ui.js", "cloud.js", "firebase-config.js", "manifest.webmanifest", "sw.js", "assets/logo.svg", "assets/icon-192.png",
+        "words.js", "online-ui.js", "cloud.js", "firebase-config.js", "sounds.js", "manifest.webmanifest", "sw.js", "assets/logo.svg", "assets/icon-192.png",
         "assets/icon-512.png", "assets/icon-maskable.png", "assets/apple-touch.png", "assets/share.png"
     };
     private static final String JSON = "application/json; charset=utf-8";

@@ -189,9 +189,10 @@ export function onlineInterface(ui, cloud = createCloud()) {
     if (countdown) {
       const end = deadline();
       if (letter) letter.textContent = started() || state.meta.mode === 'deferred' ? displayLetter(round.letter) || '—' : '—';
-      const canAnswer = started() && end != null && now < end && !state.own?.final;
+      const clockRunning = started() && end != null && now < end;
+      const canAnswer = clockRunning && !state.own?.final;
       const secondsLeft = Math.ceil((end - now) / 1000);
-      if (canAnswer && secondsLeft <= 5 && (state.meta.mode === 'live' || round.seconds)) {
+      if (clockRunning && secondsLeft <= 5 && (state.meta.mode === 'live' || (round.seconds && canAnswer))) {
         ui.countdownWarning('online:' + state.code + ':' + state.current + ':' + end, secondsLeft);
       }
       const format = milliseconds => {
@@ -200,7 +201,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
       };
       if (starts) starts.disabled = now < round.starts || now + round.seconds * 1000 > round.ends;
       countdown.textContent = now < round.starts ? 'Disponible en ' + Math.ceil((round.starts - now) / 1000) + ' s'
-        : state.own?.final ? 'Respuestas entregadas.'
+        : state.own?.final ? 'Respuestas entregadas.' + (state.meta.mode === 'live' && clockRunning ? ' Quedan ' + format(end - now) : '')
         : round.seconds && end == null ? (starts?.disabled ? 'Ya no queda tiempo suficiente para empezar.' : 'Tendrás ' + format(round.seconds * 1000) + ' desde que pulses Comenzar.')
         : round.seconds && now >= end ? 'Tu tiempo ha terminado. Se conservan las respuestas guardadas.'
         : state.meta.mode === 'deferred' && !round.seconds ? 'Hasta el ' + new Date(round.ends).toLocaleString('es-ES')
