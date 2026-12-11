@@ -35,6 +35,10 @@
 
 ## Decisiones para retomar
 
+- La versión 0.2.3 mantiene los campos de respuesta al refrescar la sala, añade avisos de entrega, un turno individual en diferido y un extra opcional para la única respuesta válida aunque otros hayan escrito respuestas incorrectas. Publicar las reglas actualizadas de Firebase y comprobar un turno completo en PWA y APK son los pasos necesarios para validar el modo diferido en producción.
+
+- Incorporar a la PWA una guía completa y consultable desde el menú, con el contenido y la organización de la guía incluida en el APK. El usuario ha pedido dejar esta mejora para otra sesión.
+
 1. Ejecutar la prueba por TCP y el protocolo sin Internet de [la guía](docs/Guia.md). Probar con dos móviles y un PC, incluidos Android e iPhone si están disponibles.
 2. Ejecutar `tools/check-firebase-emulator.mjs` cuando el entorno lo permita y comprobar con dos clientes una sala en directo, otra con plazo y la clasificación de una liga. Las reglas ya están publicadas en Orbe STOP.
 3. Instalar el APK en un teléfono y probarlo como anfitrión con otro teléfono como invitado. Repetir con Internet desconectado y comprobar la vuelta a la sala tras cerrar y reabrir la app.

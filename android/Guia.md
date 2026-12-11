@@ -36,7 +36,10 @@
 
 ## Jugar por Internet
 
-- Pulsa **Jugar por Internet** y crea una sala **En directo** o **Con plazo**. En directo, todos juegan a la vez. Con plazo, cada jugador puede entrar y entregar en cualquier momento mientras siga abierta la ronda.
+- Pulsa **Jugar por Internet** y crea una sala **En directo** o **Con plazo**. En directo, todos juegan a la vez. Con plazo, el anfitrión elige cuánto dura el turno de cada jugador y hasta qué fecha se puede participar.
+- En modo con plazo, pulsa **Comenzar mi turno** cuando estés listo. Aparecerán la letra y tu contador. Podrás empezar hasta que quede menos tiempo del necesario para jugar el turno completo. **Entregar** cierra tu turno. Al terminar el tiempo se conserva el último borrador guardado.
+- En la sala, el anfitrión ve quién ha entregado y recibe un aviso escrito y sonoro si tiene el sonido activado. Puede cerrar y revisar en cuanto todos los inscritos terminen sus turnos. Si queda alguien pendiente, la corrección se abre con el vencimiento del plazo general.
+- Al crear una partida, **Extra si solo hay una respuesta válida** suma el valor de una respuesta única por cada jugador que dejó la casilla vacía o dio una respuesta incorrecta. Por ejemplo, si sois tres y solo una persona acierta, recibe 30 puntos cuando una respuesta única vale 10. Si hay dos respuestas válidas, se aplica la puntuación normal.
 - Pulsa **Compartir por WhatsApp**. La invitación incluye un enlace que abre STOP en el navegador del destinatario, con el código de la sala ya rellenado.
 - Puedes crear una **Liga** o un **Campeonato por puntos**. Al crear una partida desde la liga, sus resultados publicados se incorporan a la clasificación acumulada.
 - Desde los resultados puedes abrir WhatsApp con el resumen en texto o pulsar **Compartir imagen** y elegir WhatsApp en el selector de Android.

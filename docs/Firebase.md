@@ -11,6 +11,8 @@ Configuración del proyecto dedicado `orbe-stop`, con Realtime Database en Bélg
 
 ## Qué protege el código
 
+Las reglas de la versión 0.2.3 añaden el turno individual en diferido y el registro de entregas. Reemplaza el contenido de **Realtime Database → Reglas** con el [JSON completo actualizado](../database.rules.json) y pulsa **Publicar**. A continuación, recarga la web y usa el APK actualizado. Las rondas diferidas abiertas con la versión anterior conservan su plazo original. Hasta que se publiquen las reglas nuevas, una ronda diferida seguirá usando el formato anterior.
+
 | Ruta | Permiso |
 | --- | --- |
 | `stopV1/rooms/{código}/meta` | La sala solo se consulta cuando se pertenece a ella. Su anfitrión original queda fijado al crearse. |
@@ -21,6 +23,8 @@ Configuración del proyecto dedicado `orbe-stop`, con Realtime Database en Bélg
 | `leagues` | Los miembros con la invitación ven la liga. Su propietario enlaza resultados publicados de las partidas de esa liga. La clasificación suma esas rondas por UID. |
 
 El código de invitación concede el acceso a la sala o liga. El propietario del código puede compartirlo y cualquier usuario que lo reciba puede unirse mientras la sala acepte altas. En modo con plazo se admiten altas mientras la sala siga activa. El anfitrión conserva la autoridad sobre la corrección y las puntuaciones. Un campeonato usa clasificación por puntos. El formato de eliminatorias queda pendiente.
+
+En una ronda diferida nueva, el anfitrión configura un plazo general y el tiempo por jugador. Al pulsar **Comenzar mi turno**, Firebase registra el inicio y permite ver la letra. Solo admite el inicio si queda tiempo para jugar el turno entero. **Entregar** cierra las respuestas de ese jugador. Al agotar el turno se conserva el último borrador que llegó a Firebase. El anfitrión puede pulsar **Cerrar y revisar las respuestas** cuando todos los inscritos han entregado o agotado su turno. Si quedan personas pendientes, la revisión se abre al llegar el plazo general. La lista **Entregas** y el aviso sonoro funcionan en la sala abierta en pantalla.
 
 Las salas caducan para nuevas escrituras de juego como máximo en 31 días. La caducidad deja disponibles los resultados ya publicados. Firebase Spark no borra automáticamente los datos por esa fecha. Desde la consola del proyecto podrás eliminar salas antiguas cuando proceda, conservando las que estén vinculadas a una clasificación permanente.
 

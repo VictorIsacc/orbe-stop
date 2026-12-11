@@ -44,6 +44,21 @@ export function whatsappURL(message) {
   return 'https://wa.me/?text=' + encodeURIComponent(message);
 }
 
+export function attemptDeadline(round, attempt) {
+  return round.seconds ? (attempt == null ? null : attempt + round.seconds * 1000) : round.ends;
+}
+
+export function finishedAttempt(state, uid, now = Date.now()) {
+  if (state.deliveries?.[uid] != null) return true;
+  const attempt = state.attempts?.[uid];
+  return state.round.seconds && attempt != null && now >= attemptDeadline(state.round, attempt);
+}
+
+export function allFinished(state, now = Date.now()) {
+  const members = Object.keys(state.members);
+  return members.length > 0 && members.every(uid => finishedAttempt(state, uid, now));
+}
+
 export function createCloud({ config = firebaseConfig, storage = globalThis.localStorage, http = globalThis.fetch,
   time = Date.now, identityBase = 'https://identitytoolkit.googleapis.com/v1',
   tokenBase = 'https://securetoken.googleapis.com/v1' } = {}) {
@@ -105,6 +120,16 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
   const roomPath = code => { check(roomId(code), 'El código de partida no es válido.'); return 'rooms/' + code; };
   const leaguePath = code => { check(roomId(code), 'El código de liga no es válido.'); return 'leagues/' + code; };
   const roundKey = index => String(index).padStart(2, '0');
+  let timedRounds;
+  async function supportsTimedRounds() {
+    if (timedRounds != null) return timedRounds;
+    try { await access('timedRounds'); timedRounds = true; }
+    catch (error) {
+      if (![401, 403].includes(error.status)) throw error;
+      timedRounds = false;
+    }
+    return timedRounds;
+  }
   async function watchRounds(code, onChange, signal) {
     const url = await databaseUrl(roomPath(code) + '/rounds');
     const response = await http(url, {
@@ -145,10 +170,12 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     const who = await authenticate();
     const mode = timeMode(data);
     const name = alias(data.name);
+    check(!config.soleValidBonus || await supportsTimedRounds(), 'Publica las reglas de Firebase de STOP 0.2.3 para activar el extra de puntuación.');
     await access(roomPath(code), 'PATCH', {
       meta: { host: who.uid, title: config.title, mode, createdAt: serverTime, expiresAt: time() + 30 * day,
         categories: config.categories, league: data.league || '', early: mode === 'live' && config.early,
-        correction: config.correction, unique: config.unique, duplicate: config.duplicate, invalid: config.invalid },
+        correction: config.correction, unique: config.unique, duplicate: config.duplicate, invalid: config.invalid,
+        ...(config.soleValidBonus ? { soleValidBonus: true } : {}) },
       ['members/' + who.uid]: { name, joinedAt: serverTime, ready: true }
     });
     return code;
@@ -165,8 +192,9 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
   }
   async function room(code) {
     const path = roomPath(code);
-    const [meta, members, rounds, stops, published] = await Promise.all(
+    const [meta, members, rounds, stops, published, enhanced] = await Promise.all(
       ['meta','members','rounds','stops','results'].map(branch => access(path + '/' + branch))
+        .concat(supportsTimedRounds())
     );
     check(meta, 'No se encuentra la partida.');
     const order = Object.keys(rounds || {}).sort();
@@ -174,9 +202,28 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     const who = await authenticate();
     const results = Object.entries(published || {}).sort(([a],[b]) => a.localeCompare(b))
       .map(([,value]) => JSON.parse(value.payload));
-    const own = current ? await access(path + '/inputs/' + current + '/' + who.uid) : null;
+    const round = rounds?.[current];
+    let attempt, attempts, deliveries, earlyReview, letter;
+    const tasks = [];
+    if (round?.seconds) {
+      const attemptsPath = path + '/attempts/' + current;
+      if (meta.host === who.uid) tasks.push(access(attemptsPath).then(value => {
+        attempts = value; attempt = value?.[who.uid];
+      }));
+      else tasks.push(access(attemptsPath + '/' + who.uid).then(value => { attempt = value; }));
+      tasks.push(access(path + '/reviewOpened/' + current).then(value => { earlyReview = value; }));
+    }
+    if (current && enhanced && meta.host === who.uid) {
+      tasks.push(access(path + '/deliveries/' + current).then(value => { deliveries = value; }));
+    }
+    const ownTask = current ? access(path + '/inputs/' + current + '/' + who.uid) : Promise.resolve(null);
+    const [own] = await Promise.all([ownTask, ...tasks]);
+    if (round?.seconds && (attempt != null || (meta.host === who.uid && (earlyReview || time() >= round.ends)))) {
+      letter = await access(path + '/letters/' + current);
+    }
     return { code, uid: who.uid, meta, members: members || {}, rounds: rounds || {}, stops: stops || {},
-      current, round: rounds?.[current], own, results, published: published?.[current] != null, ranking: standings(results) };
+      current, round: letter ? { ...round, letter } : round, own, enhanced, attempt, attempts, deliveries, earlyReview,
+      results, published: published?.[current] != null, ranking: standings(results) };
   }
   async function ready(code, ready) {
     const who = await authenticate();
@@ -195,8 +242,26 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     check(alphabet.includes(letter) && letter.length === 1, 'Introduce una letra.');
     const end = state.meta.mode === 'deferred' ? Number(data.until) : start + 1000 * Number(data.seconds);
     check(Number.isFinite(end) && end > start && end <= state.meta.expiresAt, 'Elige un plazo válido dentro de los próximos 30 días.');
-    if (state.meta.mode === 'live') check(end - start >= 10000 && end - start <= 300000, 'La ronda en directo debe durar de 10 a 300 segundos.');
-    await access(roomPath(state.code) + '/rounds/' + roundKey(previous + 1), 'PUT', { letter, starts: start, ends: end });
+    const seconds = Number(data.seconds);
+    check(Number.isInteger(seconds) && seconds >= 10 && seconds <= 300, 'La ronda debe durar de 10 a 300 segundos.');
+    const key = roundKey(previous + 1);
+    const path = roomPath(state.code);
+    if (state.meta.mode === 'deferred' && state.enhanced) {
+      check(end - start >= seconds * 1000, 'El plazo general debe permitir completar todo el tiempo de juego.');
+      await access(path, 'PATCH', { ['rounds/' + key]: { starts: start, ends: end, seconds }, ['letters/' + key]: letter });
+    } else await access(path + '/rounds/' + key, 'PUT', { letter, starts: start, ends: end });
+  }
+  async function startAttempt(state) {
+    check(state.round.seconds && state.attempt == null && !state.earlyReview, 'El turno ya ha empezado o la ronda está cerrada.');
+    await access(roomPath(state.code) + '/attempts/' + state.current + '/' + state.uid, 'PUT', serverTime);
+  }
+  async function openReview(state) {
+    const fresh = await room(state.code);
+    check(fresh.current === state.current && fresh.round.seconds && allFinished(fresh, time()),
+      'Todavía quedan jugadores con el turno pendiente.');
+    if (!fresh.earlyReview && time() < fresh.round.ends) {
+      await access(roomPath(state.code) + '/reviewOpened/' + state.current, 'PUT', serverTime);
+    }
   }
   async function submit(state, raw, { final = false, stop = false } = {}) {
     check(roundId(state.current), 'Aún no hay ronda.');
@@ -205,18 +270,27 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     const payload = { values, final: stop || final, revision: (state.own?.revision || 0) + 1 };
     const path = roomPath(state.code);
     const input = 'inputs/' + state.current + '/' + state.uid;
-    if (stop) await access(path, 'PATCH', { [input]: payload, ['stops/' + state.current]: state.uid });
-    else await access(path + '/' + input, 'PUT', payload);
+    if (stop || (payload.final && state.enhanced)) {
+      const patch = { [input]: payload };
+      if (stop) patch['stops/' + state.current] = state.uid;
+      if (state.enhanced) patch['deliveries/' + state.current + '/' + state.uid] = serverTime;
+      await access(path, 'PATCH', patch);
+    } else await access(path + '/' + input, 'PUT', payload);
     return payload;
   }
   async function review(state) {
-    const inputs = await access(roomPath(state.code) + '/inputs/' + state.current);
+    const path = roomPath(state.code) + '/inputs/' + state.current;
+    const early = state.earlyReview && time() < state.round.ends;
     const round = {
       letter: state.round.letter, entries: {}, edits: {},
       players: Object.entries(state.members).filter(([, member]) => member.joinedAt <= state.round.ends)
+        .filter(([uid]) => !early || finishedAttempt(state, uid, time()))
         .map(([uid, member]) => ({ id: uid, name: member.name }))
     };
+    const inputs = early ? Object.fromEntries(await Promise.all(round.players.map(async player =>
+      [player.id, await access(path + '/' + player.id)]))) : await access(path);
     for (const [uid, submission] of Object.entries(inputs || {})) {
+      if (!submission) continue;
       round.entries[uid] = { values: answers(submission.values, state.meta.categories.length) };
     }
     return round;
@@ -273,5 +347,5 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return { code, meta, uid: (await authenticate()).uid, ranking: standings(results), count: results.length };
   }
-  return { createRoom, joinRoom, room, watchRounds, ready, schedule, submit, review, publish, linkResult, createLeague, joinLeague, league };
+  return { createRoom, joinRoom, room, watchRounds, ready, schedule, startAttempt, openReview, submit, review, publish, linkResult, createLeague, joinLeague, league };
 }

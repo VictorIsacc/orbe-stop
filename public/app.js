@@ -56,6 +56,20 @@ function notice(message) {
   clearTimeout(toast);
   toast = setTimeout(() => { $('notice').hidden = true; }, 5400);
 }
+function deliveryNotice(names) {
+  if (!names.length) return;
+  notice(names.join(', ') + (names.length === 1 ? ' ha entregado sus respuestas.' : ' han entregado sus respuestas.'));
+  beep(1);
+}
+function answerKey(event) {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  event.preventDefault();
+  const control = event.currentTarget;
+  const inputs = [...control.closest('#answers, #online-answers').querySelectorAll('input:not(:disabled)')];
+  const next = inputs[inputs.indexOf(control) + 1];
+  if (next) next.focus();
+  else control.blur();
+}
 function applyPrefs() {
   document.documentElement.dataset.theme = prefs.theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : prefs.theme;
   document.documentElement.dataset.zoom = prefs.zoom;
@@ -123,6 +137,7 @@ function createForm(selected) {
   const max = number(favorite.max, 2, 16), rounds = number(favorite.rounds, 1, 27), seconds = number(favorite.seconds, 10, 300);
   const letters = box(favorite.letters, { required: true, maxLength: 48 }), excluded = box('', { maxLength: 48 });
   const unique = number(favorite.unique, 0, 100), duplicate = number(favorite.duplicate, 0, 100), invalid = number(favorite.invalid, 0, 100);
+  const soleValidBonus = check(favorite.soleValidBonus);
   const repeat = check(favorite.repeat), early = check(favorite.early), hostPlays = check(favorite.hostPlays);
   const correction = select([['assisted','Semiautomática'], ['manual','Manual']], favorite.correction);
   const list = el('div');
@@ -147,7 +162,7 @@ function createForm(selected) {
   function config() {
     return { title: title.value, max: +max.value, rounds: +rounds.value, seconds: +seconds.value,
       letters: [...letters.value.toUpperCase()].filter(letter => alphabet.includes(letter) && !excluded.value.toUpperCase().includes(letter)).join(''),
-      unique: +unique.value, duplicate: +duplicate.value, invalid: +invalid.value,
+      unique: +unique.value, duplicate: +duplicate.value, invalid: +invalid.value, soleValidBonus: soleValidBonus.checked,
       repeat: repeat.checked, early: early.checked, hostPlays: selected === 'solo' || hostPlays.checked, correction: correction.value,
       categories: names.map(name => name.trim()).filter(Boolean) };
   }
@@ -167,6 +182,7 @@ function createForm(selected) {
     field('Rondas', rounds), field('Segundos por ronda', seconds), field('Letras permitidas', letters), field('Letras excluidas', excluded),
     field('Corrección', correction), field('Puntos por única', unique), field('Puntos por repetida', duplicate), field('Puntos por vacía o incorrecta', invalid)),
   el('div', { className: 'checks' }, field('Permitir letras repetidas', repeat), field('STOP anticipado', early),
+    selected !== 'solo' && field('Extra si solo hay una respuesta válida', soleValidBonus),
     selected !== 'solo' && field('El anfitrión también juega', hostPlays)), el('h2', {}, 'Categorías'), list,
   fields(field('Categorías disponibles', available)), bar(button('Añadir categoría', () => { if (!names.includes(available.value)) add(available.value); }, true),
     button('Crear categoría', () => add(''), true),
@@ -187,6 +203,10 @@ function joinForm(initial = '') {
 }
 function adopt(next, started) {
   offset = next.now - Math.round((started + Date.now()) / 2);
+  if (next.me.host && state?.code === next.code && state.round?.id === next.round?.id && next.round) {
+    const arrivals = (next.delivered || []).filter(id => id !== next.me.id && !state.delivered?.includes(id));
+    deliveryNotice(arrivals.map(id => next.members.find(player => player.id === id)?.name || 'Un jugador'));
+  }
   state = next; online = true;
   if (state.own) revision = Math.max(revision, state.own.revision);
   persistResult();
@@ -337,13 +357,14 @@ function roundView() {
   const values = local && local.revision > (state.own?.revision ?? 0) ? local.values : state.own?.values || [];
   previousSecond = -1;
   const answersBox = state.me.plays ? panel(el('div', { id: 'answers', className: 'fields' },
-    state.config.categories.map((name, i) => field(name, box(values[i] || '', { maxLength: 80, autocomplete: 'off', oninput: capture })))),
+    state.config.categories.map((name, i) => field(name, box(values[i] || '', { maxLength: 80, autocomplete: 'off', enterKeyHint: 'next', onkeydown: answerKey, oninput: capture })))),
     bar(button('Entregar', () => submitAnswer('submit'), true, { id: 'submit' }),
       state.config.early && button('¡STOP!', () => submitAnswer('stop'), false, { id: 'stop' })),
     el('p', { className: 'hint', id: 'draft-status', role: 'status' })) : panel(text('Podrás revisar las respuestas una vez cerrada la ronda.'));
   main.replaceChildren(el('section', { className: 'gamebar' }, el('div', { className: 'letter', id: 'letter', 'aria-label': 'Letra de la ronda' }),
     el('div', {}, el('strong', { id: 'round-status' }), el('progress', { id: 'progress', max: state.config.seconds, value: 0, 'aria-label': 'Tiempo restante' })),
-    el('strong', { id: 'time', className: 'time' })), answersBox);
+    el('strong', { id: 'time', className: 'time' })), answersBox,
+    ...(state.me.host && !state.solo ? [panel(el('p', { id: 'lan-deliveries' }))] : []));
   updateClock();
 }
 function unlockSound() {
@@ -362,6 +383,12 @@ function updateClock() {
   if (!$('time') || state?.phase !== 'round') return;
   const now = Date.now() + offset, intro = Math.max(0, state.round.starts - now), remain = Math.max(0, state.round.deadline - now);
   const seconds = Math.ceil((intro || remain) / 1000);
+  const deliveries = $('lan-deliveries');
+  if (deliveries) {
+    const delivered = state.delivered || [];
+    const summary = delivered.length + ' de ' + state.members.filter(player => player.plays).length + ' jugadores han entregado.';
+    if (deliveries.textContent !== summary) deliveries.textContent = summary;
+  }
   $('letter').textContent = intro > 3000 ? alphabet[Math.floor(now / 95) % alphabet.length] : state.round.letter;
   $('letter').classList.toggle('roulette', intro > 3000);
   $('time').textContent = seconds + ' s';
@@ -485,7 +512,7 @@ function resultButtons(item) {
     button('Compartir imagen', () => shareImage(item), true));
 }
 const onlineGame = onlineInterface({ el, button, panel, bar, fields, field, box, select, number, text, page: onlinePage,
-  back, notice, copy, read, write, ranking, modal, dialog, resultButtons, isOnlinePage: () => screen === 'online' });
+  back, notice, copy, read, write, ranking, modal, dialog, resultButtons, answerKey, deliveryNotice, isOnlinePage: () => screen === 'online' });
 function openOnline() { onlineGame.menu(); }
 function resultsView() {
   const finished = state.phase === 'finished', result = state.results.at(-1), item = record();
@@ -521,6 +548,7 @@ $('theme').addEventListener('click', () => {
   prefs.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; applyPrefs();
 });
 document.addEventListener('pointerdown', unlockSound, { passive: true });
+document.addEventListener('keydown', unlockSound, { passive: true });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void sendDraft(); else void poll(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyPrefs);
 setInterval(poll, 750);

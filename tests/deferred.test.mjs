@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { allFinished, attemptDeadline, createCloud } from '../public/cloud.js';
+import { score, settings } from '../public/game.js';
+import { onlineInterface } from '../public/online-ui.js';
+
+const code = 'a'.repeat(32);
+const who = 'host';
+const now = Date.UTC(2026, 11, 11, 12);
+
+test('el turno diferido se registra al empezar, oculta la letra antes y conserva la entrega', async () => {
+  const prefix = '/stopV1/rooms/' + code;
+  const meta = { ...settings({ categories: ['Fruta'] }), host: who, mode: 'deferred', expiresAt: now + 600000 };
+  const saved = new Map([
+    ['/stopV1/timedRounds', null], [prefix + '/meta', meta], [prefix + '/members', { host: { name: 'Anfitrión', joinedAt: now - 1000 } }],
+    [prefix + '/rounds', { '01': { starts: now - 1000, ends: now + 300000, seconds: 60 } }],
+    [prefix + '/letters/01', 'P']
+  ]);
+  const writes = [];
+  let letterReads = 0;
+  const cloud = createCloud({
+    config: { apiKey: 'fixture', projectId: 'demo-test', databaseURL: 'https://db.example.test' },
+    storage: { getItem: () => JSON.stringify({ uid: who, token: 'test-token', expires: now + 120000 }) },
+    time: () => now,
+    http: async (target, options) => {
+      const path = target.pathname.replace(/\.json$/, '');
+      if (!options.method) {
+        if (path.includes('/letters/')) letterReads++;
+        return Response.json(saved.get(path) ?? null);
+      }
+      const body = JSON.parse(options.body);
+      writes.push({ path, ...options, body });
+      if (path.endsWith('/attempts/01/host')) saved.set(prefix + '/attempts/01', { host: now });
+      return new Response(null, { status: 204 });
+    }
+  });
+  let state = await cloud.room(code);
+  assert.equal(state.round.letter, undefined);
+  assert.equal(letterReads, 0);
+  assert.equal(attemptDeadline(state.round, state.attempt), null);
+  await cloud.startAttempt(state);
+  state = await cloud.room(code);
+  assert.equal(state.round.letter, 'P');
+  assert.equal(attemptDeadline(state.round, state.attempt), now + 60000);
+  assert.equal(allFinished(state, now + 59999), false);
+  assert.equal(allFinished(state, now + 60000), true);
+  await assert.rejects(cloud.startAttempt(state), /ya ha empezado/);
+  await cloud.submit(state, ['Pera'], { final: true });
+  assert.deepEqual(writes.at(-1).body, {
+    'inputs/01/host': { values: ['Pera'], final: true, revision: 1 },
+    'deliveries/01/host': { '.sv': 'timestamp' }
+  });
+  await assert.rejects(cloud.openReview(state), /jugadores con el turno pendiente/);
+  saved.set(prefix + '/deliveries/01', { host: now });
+  await cloud.openReview(state);
+  assert.equal(writes.at(-1).path, prefix + '/reviewOpened/01');
+  assert.deepEqual(writes.at(-1).body, { '.sv': 'timestamp' });
+});
+
+test('el extra es opcional y una respuesta incorrecta no lo bloquea', () => {
+  const config = settings({ categories: ['Fruta'], soleValidBonus: true, unique: 8 });
+  const round = { letter: 'P', players: ['uno', 'dos', 'tres'].map(id => ({ id })), entries: { uno: { values: ['Pera'] } }, edits: {} };
+  assert.deepEqual(score(config, round).map(row => row.total), [24, 0, 0]);
+  assert.deepEqual(score({ ...config, soleValidBonus: false }, round).map(row => row.total), [8, 0, 0]);
+  round.entries.dos = { values: ['Manzana'] };
+  assert.deepEqual(score(config, round).map(row => row.total), [24, 0, 0]);
+  round.entries.dos = { values: ['Plátano'] };
+  assert.deepEqual(score(config, round).map(row => row.total), [8, 8, 0]);
+  round.entries.dos = { values: ['Pera'] };
+  assert.deepEqual(score(config, round).map(row => row.total), [5, 5, 0]);
+  round.entries = { uno: { values: ['Manzana'] } };
+  assert.deepEqual(score(config, round).map(row => row.total), [0, 0, 0]);
+});
+
+test('actualizar entregas conserva el mismo campo de respuesta y avisa al anfitrión', async () => {
+  const roots = [];
+  const alerts = [];
+  let renders = 0;
+  const flatten = items => items.flat(Infinity).filter(item => item && typeof item === 'object')
+    .flatMap(item => [item, ...flatten(item.children)]);
+  const el = (tag, props = {}, ...children) => ({
+    tag, children, dataset: {}, textContent: children.flat(Infinity).filter(x => typeof x === 'string').join(''),
+    replaceChildren(...items) { this.children = items; }, ...props
+  });
+  const all = () => flatten(roots);
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    hidden: false, getElementById: id => all().find(node => node.id === id),
+    querySelectorAll: () => flatten(all().find(node => node.id === 'online-answers')?.children || [])
+      .filter(node => node.tag === 'input' || node.tag === 'button')
+  } });
+  const wrap = (...items) => el('div', {}, items);
+  const time = Date.now();
+  const fixture = { code, uid: who, current: '01', meta: { host: who, mode: 'deferred', categories: ['Fruta'], title: 'Prueba' },
+    members: { host: { name: 'Anfitrión' }, guest: { name: 'Invitado' } },
+    round: { starts: time - 1000, ends: time + 300000, seconds: 60, letter: 'P' },
+    enhanced: true, attempt: time, attempts: { host: time, guest: time }, stops: {}, ranking: [] };
+  let delivered = false;
+  const online = onlineInterface({ el, button: (label, action, secondary, props) => el('button', { action, ...props }, label),
+    panel: wrap, bar: wrap, fields: wrap, field: wrap, text: wrap, page: (title, detail, ...items) => { roots.splice(0, roots.length, ...items); renders++; },
+    box: (value, props) => el('input', { value, ...props }), read: key => key === 'online-room' ? code : null,
+    back: () => null, notice: message => { throw new Error(message); }, deliveryNotice: names => alerts.push(names), isOnlinePage: () => true
+  }, { room: async () => ({ ...fixture, deliveries: delivered ? { guest: time } : {} }) });
+  const wait = () => new Promise(resolve => setImmediate(resolve));
+  try {
+    online.menu();
+    all().find(node => node.textContent === 'Volver a la última sala').action();
+    await wait();
+    const input = all().find(node => node.tag === 'input');
+    input.value = 'Pera';
+    const rendered = renders;
+    delivered = true;
+    all().find(node => node.textContent === 'Actualizar').action();
+    await wait();
+    assert.equal(renders, rendered);
+    assert.equal(all().find(node => node.tag === 'input'), input);
+    assert.equal(input.value, 'Pera');
+    assert.deepEqual(alerts, [['Invitado']]);
+    assert(all().some(node => node.textContent === 'Invitado · Entregado'));
+  } finally {
+    online.stopTimers();
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+    else delete globalThis.document;
+  }
+});

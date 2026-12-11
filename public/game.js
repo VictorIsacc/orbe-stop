@@ -4,7 +4,7 @@ export const defaults = {
   title: 'Partida STOP', max: 8, rounds: 5, seconds: 60,
   categories: ['Ciudad', 'Animal', 'Fruta', 'Comida', 'Objeto o cosa'],
   letters: 'ABCDEFGHILMNOPRSTUV', repeat: false, early: true,
-  unique: 10, duplicate: 5, invalid: 0, hostPlays: true, correction: 'assisted'
+  unique: 10, duplicate: 5, invalid: 0, hostPlays: true, correction: 'assisted', soleValidBonus: false
 };
 export const roundClosed = (round, now) => now >= round.deadline;
 export const clean = (value, limit = 80) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -23,7 +23,8 @@ export function settings(input = {}) {
     categories: selected.length ? selected : [...defaults.categories], letters: letters || defaults.letters,
     repeat: !!input.repeat, early: input.early !== false, hostPlays: input.hostPlays !== false,
     unique: bounded(input.unique, 0, 100, 10), duplicate: bounded(input.duplicate, 0, 100, 5),
-    invalid: bounded(input.invalid, 0, 100, 0), correction: input.correction === 'manual' ? 'manual' : 'assisted'
+    invalid: bounded(input.invalid, 0, 100, 0), correction: input.correction === 'manual' ? 'manual' : 'assisted',
+    soleValidBonus: input.soleValidBonus === true
   };
 }
 export function answers(raw, count) {
@@ -31,6 +32,7 @@ export function answers(raw, count) {
 }
 export function score(config, round) {
   const groups = config.categories.map(() => new Map());
+  const validAnswers = config.categories.map(() => 0);
   const rows = round.players.map(player => ({
     ...player,
     cells: config.categories.map((category, index) => {
@@ -41,7 +43,10 @@ export function score(config, round) {
       const starts = normalize(value).startsWith(normalize(round.letter));
       const valid = !!value && (edit.valid ?? starts);
       const pending = !!value && edit.valid == null && (config.correction === 'manual' || starts);
-      if (valid) groups[index].set(key, (groups[index].get(key) || 0) + 1);
+      if (valid) {
+        validAnswers[index]++;
+        groups[index].set(key, (groups[index].get(key) || 0) + 1);
+      }
       return { original, value, key, valid, pending, group: edit.group || '', override: edit.points,
         reason: edit.reason || (value && !starts && !valid ? 'No empieza por la letra de la ronda' : '') };
     })
@@ -51,6 +56,10 @@ export function score(config, round) {
     row.cells.forEach((cell, index) => {
       cell.status = !cell.value ? 'empty' : !cell.valid ? 'invalid' : groups[index].get(cell.key) > 1 ? 'duplicate' : 'unique';
       cell.points = cell.override ?? (cell.valid ? config[cell.status] : config.invalid);
+      if (config.soleValidBonus && cell.override == null && cell.valid && validAnswers[index] === 1 && rows.length > 1) {
+        cell.bonus = config.unique * (rows.length - 1);
+        cell.points += cell.bonus;
+      }
       row.total += cell.points;
     });
   }

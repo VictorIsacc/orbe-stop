@@ -37,6 +37,7 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
         ({ id, name, host, plays, ready, online: now - seen < 5000 })),
       round: round && { id: round.id, number: round.number, letter: round.letter, starts: round.starts, deadline: round.deadline },
       own: round?.entries[player.id] || null,
+      delivered: player.host && round ? Object.keys(round.entries).filter(id => round.entries[id].final) : undefined,
       review: room.phase === 'review' && player.host ? score(room.config, round) : null,
       results: room.results, ranking: standings(room.results),
       canTiebreak: room.phase === 'finished' && !room.tiebreak && tied(room)

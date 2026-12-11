@@ -7,6 +7,10 @@ const L = ns + ".child('leagues').child($league)";
 const meta = R + ".child('meta')";
 const round = R + ".child('rounds').child($round)";
 const stopped = R + ".child('stops').child($round).exists()";
+const earlyReview = R + ".child('reviewOpened').child($round)";
+const duration = round + ".child('seconds')";
+const attempt = R + ".child('attempts').child($round).child($uid)";
+const elapsed = '(' + attempt + '.isNumber() && now >= ' + attempt + '.val() + ' + duration + '.val() * 1000)';
 const authenticated = 'auth != null';
 const member = authenticated + ' && ' + R + ".child('members').child(auth.uid).exists()";
 const leagueMember = authenticated + ' && ' + L + ".child('members').child(auth.uid).exists()";
@@ -14,7 +18,7 @@ const roomHost = authenticated + ' && ' + meta + ".child('host').val() == auth.u
 const leagueOwner = authenticated + ' && ' + L + ".child('meta/owner').val() == auth.uid";
 const accessibleLeague = ns + ".child('leagues').child(" + meta + ".child('league').val()).child('members').child(auth.uid).exists()";
 const readableScores = authenticated + ' && (' + member + ' || (' + meta + ".child('league').val() != '' && " + accessibleLeague + '))';
-const open = round + ".exists() && now >= " + round + ".child('starts').val() && now < " + round + ".child('ends').val() && !" + stopped;
+const open = round + ".exists() && now >= " + round + ".child('starts').val() && now < " + round + ".child('ends').val() && !" + stopped + ' && !' + earlyReview + '.exists()';
 const closed = round + ".exists() && (now >= " + round + ".child('ends').val() || " + stopped + ')';
 const id = key => key + '.matches(/^[a-f0-9]{32}$/)';
 const roundId = '$round.matches(/^(0[1-9]|1[0-9]|2[0-8])$/)';
@@ -38,6 +42,7 @@ const categories = { '.validate': "newData.hasChild('0')", '$index': { '.validat
 const scorePrefs = { unique: integer(0, 100), duplicate: integer(0, 100), invalid: integer(0, 100) };
 
 export const rules = { rules: { '.read': false, '.write': false, stopV1: {
+  timedRounds: { '.read': authenticated },
   rooms: { '$room': {
     meta: {
       '.read': member,
@@ -48,7 +53,7 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
         expiresAt: 'newData.isNumber() && newData.val() > now && newData.val() <= now + 2678400000',
         league: "newData.isString() && (newData.val() == '' || (newData.val().matches(/^[a-f0-9]{32}$/) && " + ns + ".child('leagues').child(newData.val()).child('meta/owner').val() == auth.uid))",
         early: "newData.isBoolean() && (newData.val() == false || newData.parent().child('mode').val() == 'live')",
-        correction: oneOf('assisted','manual'), ...scorePrefs
+        correction: oneOf('assisted','manual'), soleValidBonus: 'newData.isBoolean()', ...scorePrefs
       }), categories
     },
     members: {
@@ -68,20 +73,51 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
       '.read': member,
       '$round': {
         '.write': roomHost + ' && ' + roundId + ' && !data.exists() && newData.exists() && now < ' + meta + ".child('expiresAt').val()",
-        '.validate': required(['letter','starts','ends']),
+        '.validate': required(['starts','ends']) + " && (newData.hasChild('letter') != newData.hasChild('seconds'))",
         ...validate({
           letter: "newData.isString() && newData.val().matches(/^[A-ZÑ]$/)",
+          seconds: integer(10, 300) + ' && ' + meta + ".child('mode').val() == 'deferred' && newData.parent().child('ends').val() >= newData.parent().child('starts').val() + newData.val() * 1000 && newData.parent().parent().parent().child('letters').child($round).exists()",
           starts: 'newData.isNumber() && newData.val() >= now - 10000 && newData.val() <= now + 2678400000',
           ends: "newData.isNumber() && newData.val() > now && newData.val() > newData.parent().child('starts').val() && newData.val() <= "
             + meta + ".child('expiresAt').val() && (" + meta + ".child('mode').val() == 'deferred' || newData.val() <= newData.parent().child('starts').val() + 300000)"
         })
       }
     },
+    letters: { '$round': {
+      '.read': member + ' && (' + R + ".child('attempts').child($round).child(auth.uid).exists() || ("
+        + roomHost + ' && (' + closed + ' || ' + earlyReview + '.exists())))',
+      '.write': roomHost + ' && ' + roundId + ' && !data.exists() && newData.exists()',
+      '.validate': "newData.isString() && newData.val().matches(/^[A-ZÑ]$/) && newData.parent().parent().child('rounds').child($round).child('seconds').exists()"
+    } },
+    attempts: { '$round': {
+      '.read': roomHost,
+      '$uid': {
+        '.read': member + ' && $uid == auth.uid',
+        '.write': member + ' && $uid == auth.uid && !data.exists() && newData.exists() && ' + open + ' && ' + duration + '.isNumber() && now + ' + duration + ".val() * 1000 <= " + round + ".child('ends').val()",
+        '.validate': timestamp
+      }
+    } },
+    deliveries: { '$round': {
+      '.read': roomHost,
+      '$uid': {
+        '.write': member + ' && $uid == auth.uid && !data.exists() && newData.exists() && ' + open
+          + " && newData.parent().parent().parent().child('inputs').child($round).child($uid).child('final').val() == true",
+        '.validate': timestamp
+      }
+    } },
+    reviewOpened: {
+      '.read': member,
+      '$round': {
+        '.write': roomHost + ' && !data.exists() && newData.exists() && ' + open + ' && ' + duration + '.isNumber()',
+        '.validate': timestamp
+      }
+    },
     inputs: { '$round': {
       '.read': roomHost + ' && ' + closed,
       '$uid': {
-        '.read': member + ' && $uid == auth.uid',
-        '.write': member + ' && $uid == auth.uid && newData.exists() && ' + open + " && data.child('final').val() != true",
+        '.read': '(' + member + ' && $uid == auth.uid) || (' + roomHost + ' && ' + earlyReview + ".exists() && (data.child('final').val() == true || " + elapsed + '))',
+        '.write': member + ' && $uid == auth.uid && newData.exists() && ' + open + " && data.child('final').val() != true && (!"
+          + duration + '.exists() || (' + attempt + '.isNumber() && !' + elapsed + '))',
         '.validate': required(['revision','final','values']),
         ...validate({
           revision: integer(1, 1000000) + ' && (!data.exists() || newData.val() > data.val())',
@@ -102,7 +138,7 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
     results: {
       '.read': readableScores,
       '$round': {
-        '.write': roomHost + ' && !data.exists() && newData.exists() && ' + closed,
+        '.write': roomHost + ' && !data.exists() && newData.exists() && (' + closed + ' || ' + earlyReview + '.exists())',
         '.validate': required(['payload','publishedAt']),
         ...validate({ payload: str(180000, 2), publishedAt: timestamp })
       }
