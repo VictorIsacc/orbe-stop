@@ -73,13 +73,15 @@ function stopAnnouncement(name) {
       el('p', { className: 'stop-caption' }, 'Preparando la corrección…')));
   document.body.append(signal);
   signal.showModal();
-  setTimeout(() => signal.remove(), 3000);
+  const dismiss = setTimeout(() => signal.remove(), 3000);
   if (prefs.sound && sound?.state === 'running') {
     void stopVoice?.then(buffer => {
       if (!buffer || !prefs.sound || !signal.isConnected || sound.state !== 'running') return;
       const source = sound.createBufferSource();
       source.buffer = buffer;
       source.connect(sound.destination);
+      clearTimeout(dismiss);
+      setTimeout(() => signal.remove(), Math.max(3000, Math.ceil(buffer.duration * 1000)));
       source.start();
     });
   }
@@ -418,7 +420,7 @@ async function activateSound() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) return;
   sound ??= new Audio();
-  stopVoice ??= fetch('./assets/stop.wav?v=3').then(response => response.ok ? response.arrayBuffer() : null)
+  stopVoice ??= fetch('./assets/stop.wav?v=4').then(response => response.ok ? response.arrayBuffer() : null)
     .then(bytes => bytes && sound.decodeAudioData(bytes)).catch(() => null);
   if (sound.state !== 'running') await sound.resume();
 }
