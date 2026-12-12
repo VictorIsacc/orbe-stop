@@ -1,7 +1,7 @@
 const prefix = 'orbe-stop:' + new URL(self.registration.scope).pathname + ':';
-const cacheName = prefix + 'v13';
-const shell = ['./', './style.css?v=0.2.8', './app.js?v=0.2.8-2', './game.js?v=0.2.8', './game.js', './rooms.js?v=0.2.8', './transport.js?v=0.2.8', './qr.js', './words.js',
-  './online-ui.js?v=0.2.8', './cloud.js?v=0.2.8', './firebase-config.js', './sounds.js', './assets/stop.wav?v=2',
+const cacheName = prefix + 'v14';
+const shell = ['./', './style.css?v=0.2.8', './app.js?v=0.2.8-3', './game.js?v=0.2.8', './game.js', './rooms.js?v=0.2.8', './transport.js?v=0.2.8', './qr.js', './words.js',
+  './online-ui.js?v=0.2.8', './cloud.js?v=0.2.8', './firebase-config.js', './sounds.js', './assets/stop.wav?v=3',
   './manifest.webmanifest', './assets/logo.svg', './assets/icon-192.png', './assets/icon-512.png',
   './assets/icon-maskable.png', './assets/apple-touch.png', './assets/share.png'];
 

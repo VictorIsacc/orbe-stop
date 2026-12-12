@@ -418,7 +418,7 @@ async function activateSound() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) return;
   sound ??= new Audio();
-  stopVoice ??= fetch('./assets/stop.wav?v=2').then(response => response.ok ? response.arrayBuffer() : null)
+  stopVoice ??= fetch('./assets/stop.wav?v=3').then(response => response.ok ? response.arrayBuffer() : null)
     .then(bytes => bytes && sound.decodeAudioData(bytes)).catch(() => null);
   if (sound.state !== 'running') await sound.resume();
 }
@@ -508,7 +508,8 @@ function editAnswer({ row, index, categories: names, letter, strategic, save }) 
     event.preventDefault();
     try {
       if (await save({ player: row.id, index, value: value.value, group: group.value, valid: valid.checked,
-        points: strategic || !valid.checked || points.value === '' ? null : Number(points.value), reason: reason.value })) dialog.close();
+        points: strategic || !valid.checked || points.value === '' ? null : Number(points.value),
+        reason: valid.checked && !cell.valid && reason.value === cell.reason ? '' : reason.value })) dialog.close();
     } catch (error) { notice(error.message); }
   } }, fields(field('Respuesta', value), field('Equivalencia', group), field('Válida', valid),
     !strategic && field('Puntuación manual', points), field('Motivo', reason)),
