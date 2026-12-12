@@ -16,6 +16,7 @@ const member = authenticated + ' && ' + R + ".child('members').child(auth.uid).e
 const leagueMember = authenticated + ' && ' + L + ".child('members').child(auth.uid).exists()";
 const roomHost = authenticated + ' && ' + meta + ".child('host').val() == auth.uid";
 const leagueOwner = authenticated + ' && ' + L + ".child('meta/owner').val() == auth.uid";
+const leagueArchived = L + ".child('meta/archivedAt').exists()";
 const accessibleLeague = ns + ".child('leagues').child(" + meta + ".child('league').val()).child('members').child(auth.uid).exists()";
 const readableScores = authenticated + ' && (' + member + ' || (' + meta + ".child('league').val() != '' && " + accessibleLeague + '))';
 const open = round + ".exists() && now >= " + round + ".child('starts').val() && now < " + round + ".child('ends').val() && !" + stopped + ' && !' + earlyReview + '.exists()';
@@ -44,7 +45,10 @@ const scorePrefs = { unique: integer(0, 100), duplicate: integer(0, 100), invali
 export const rules = { rules: { '.read': false, '.write': false, stopV1: {
   timedRounds: { '.read': authenticated },
   resultReview: { '.read': authenticated },
+  roomManagement: { '.read': authenticated },
   rooms: { '$room': {
+    '.write': roomHost + " && data.exists() && !newData.exists() && (" + meta + ".child('league').val() == '' || "
+      + "!newData.parent().parent().child('leagues').child(" + meta + ".child('league').val()).child('matches').child($room).exists())",
     meta: {
       '.read': member,
       '.write': authenticated + ' && ' + id('$room') + " && !data.exists() && newData.child('host').val() == auth.uid",
@@ -52,7 +56,9 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
       ...validate({
         host: "newData.val() == auth.uid", title: str(40, 1), mode: oneOf('live','deferred'), createdAt: timestamp,
         expiresAt: 'newData.isNumber() && newData.val() > now && newData.val() <= now + 2678400000',
-        league: "newData.isString() && (newData.val() == '' || (newData.val().matches(/^[a-f0-9]{32}$/) && " + ns + ".child('leagues').child(newData.val()).child('meta/owner').val() == auth.uid))",
+        league: "newData.isString() && (newData.val() == '' || (newData.val().matches(/^[a-f0-9]{32}$/) && " + ns
+          + ".child('leagues').child(newData.val()).child('meta/owner').val() == auth.uid && !" + ns
+          + ".child('leagues').child(newData.val()).child('meta/archivedAt').exists()))",
         early: "newData.isBoolean() && (newData.val() == false || newData.parent().child('mode').val() == 'live')",
         correction: oneOf('assisted','manual'), soleValidBonus: 'newData.isBoolean()',
         scoring: oneOf('classic','strategic'), stopPenalty: 'newData.isBoolean()', ...scorePrefs
@@ -74,7 +80,10 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
     rounds: {
       '.read': member,
       '$round': {
-        '.write': roomHost + ' && ' + roundId + ' && !data.exists() && newData.exists() && now < ' + meta + ".child('expiresAt').val()",
+        '.write': roomHost + ' && ' + roundId + " && newData.exists() && now < " + meta + ".child('expiresAt').val() && "
+          + "(!data.exists() || (now < data.child('starts').val() && data.child('letter').isString() && newData.child('letter').isString() "
+          + "&& newData.child('letter').val() != data.child('letter').val() && newData.child('starts').val() == data.child('starts').val() "
+          + "&& newData.child('ends').val() == data.child('ends').val()))",
         '.validate': required(['starts','ends']) + " && (newData.hasChild('letter') != newData.hasChild('seconds'))",
         ...validate({
           letter: "newData.isString() && newData.val().matches(/^[A-ZÑ]$/)",
@@ -87,8 +96,10 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
     },
     letters: { '$round': {
       '.read': member + ' && (' + R + ".child('attempts').child($round).child(auth.uid).exists() || ("
-        + roomHost + ' && (' + closed + ' || ' + earlyReview + '.exists())))',
-      '.write': roomHost + ' && ' + roundId + ' && !data.exists() && newData.exists()',
+        + roomHost + ' && (' + closed + ' || ' + earlyReview + ".exists() || ("
+        + duration + ".exists() && now < " + round + ".child('starts').val()))))",
+      '.write': roomHost + ' && ' + roundId + " && newData.exists() && (!data.exists() || (" + duration
+        + ".exists() && now < " + round + ".child('starts').val() && newData.val() != data.val()))",
       '.validate': "newData.isString() && newData.val().matches(/^[A-ZÑ]$/) && newData.parent().parent().child('rounds').child($round).child('seconds').exists()"
     } },
     attempts: { '$round': {
@@ -156,20 +167,23 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
       '.read': leagueMember,
       '.write': authenticated + ' && ' + id('$league') + " && !data.exists() && newData.child('owner').val() == auth.uid",
       '.validate': required(['owner','title','kind','createdAt']),
-      ...validate({ owner: 'newData.val() == auth.uid', title: str(60, 1), kind: oneOf('league','championship'), createdAt: timestamp })
+      ...validate({ owner: 'newData.val() == auth.uid', title: str(60, 1), kind: oneOf('league','championship'), createdAt: timestamp }),
+      archivedAt: { '.write': leagueOwner + ' && !data.exists() && newData.exists()', '.validate': timestamp }
     },
     members: {
       '.read': leagueMember,
       '$uid': {
-        '.write': authenticated + ' && ' + id('$league') + ' && $uid == auth.uid && !data.exists() && newData.exists() && ' + leagueMembersAfter + '.exists()',
+        '.write': authenticated + ' && ' + id('$league') + ' && $uid == auth.uid && !data.exists() && newData.exists() && !'
+          + leagueArchived + ' && ' + leagueMembersAfter + '.exists()',
         '.validate': required(['name','joinedAt']),
         ...validate({ name: str(24, 1), joinedAt: timestamp })
       }
     },
     matches: {
       '.read': leagueMember,
-      '$room': { '$round': {
-        '.write': leagueOwner + " && !data.exists() && newData.val() == true && " + meta + ".child('league').val() == $league && "
+      '$room': { '.write': leagueOwner + " && data.exists() && !newData.exists() && "
+        + roomHost + " && " + meta + ".child('league').val() == $league && !newData.parent().parent().parent().parent().child('rooms').child($room).exists()", '$round': {
+        '.write': leagueOwner + " && !" + leagueArchived + " && !data.exists() && newData.val() == true && " + meta + ".child('league').val() == $league && "
           + R + ".child('results').child($round).exists()"
       } }
     }

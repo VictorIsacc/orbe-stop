@@ -163,7 +163,7 @@ test('actualizar entregas conserva el campo y avisa en cada uno de los últimos 
   const online = onlineInterface({ el, button: (label, action, secondary, props) => el('button', { action, ...props }, label),
     panel: wrap, bar: wrap, fields: wrap, field: wrap, text: wrap, page: (title, detail, ...items) => { roots.splice(0, roots.length, ...items); renders++; },
     box: (value, props) => el('input', { value, ...props }), read: key => key === 'online-room' ? code : null,
-    back: () => null, notice: message => { throw new Error(message); }, deliveryNotice: names => alerts.push(names),
+    back: () => null, write: () => {}, notice: message => { throw new Error(message); }, deliveryNotice: names => alerts.push(names),
     countdownWarning: (clock, seconds) => warnings.push(seconds), isOnlinePage: () => true
   }, {
     room: async () => ({ ...fixture, deliveries: delivered ? { guest: time } : {} }),

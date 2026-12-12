@@ -82,6 +82,35 @@ test('la invitación de WhatsApp conserva la sala local y rechaza destinos ajeno
   assert.equal(localShareLink(new URL('https://victorisacc.github.io/orbe-stop/?sala=0123456789')), null);
 });
 
+test('el anfitrión puede volver a sortear antes de empezar y eliminar una sola sala', async t => {
+  let now = 100000;
+  const server = await boot({ clock: () => now, choose: () => 0 });
+  t.after(server.close);
+  const open = requester(server);
+  const creation = await open('create', { name: 'Anfitrión', config: { letters: 'AB', rounds: 1 } });
+  const another = await open('create', { name: 'Otra sala' });
+  const { code } = creation.state;
+  const { token } = await requester(server, code)('join', { name: 'Invitado' });
+  const host = requester(server, code, creation.token);
+  const guest = requester(server, code, token);
+  await guest('ready', { ready: true });
+  const first = (await host('start')).state.round;
+  assert.equal(first.starts - now, 10000);
+  await guest('reroll', { round: first.id }, 403);
+  now += 9000;
+  const second = (await host('reroll', { round: first.id })).state.round;
+  assert.equal(second.letter, 'B');
+  assert.equal(second.starts, first.starts);
+  assert.equal(second.deadline, first.deadline);
+  assert.equal((await guest('state')).state.round.letter, 'B');
+  now = second.starts;
+  await host('reroll', { round: first.id }, 409);
+  await guest('delete', {}, 403);
+  assert.equal((await host('delete')).deleted, true);
+  await guest('state', {}, 404);
+  assert.equal((await requester(server, another.state.code, another.token)('state')).state.code, another.state.code);
+});
+
 test('rectificar una ronda estratégica cambia la penalización sin alterar el turno actual', async t => {
   let now = 100000;
   const server = await boot({ clock: () => now, choose: () => 0 });

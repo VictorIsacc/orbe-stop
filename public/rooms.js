@@ -47,13 +47,16 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
     const [first, second] = standings(room.results);
     return !!second && first.total === second.total;
   }
-  function next(room, now) {
+  function availableLetters(room) {
     const pool = [...room.config.letters].filter(letter => room.config.repeat || !room.used.includes(letter));
     const remaining = pool.length ? pool : [...alphabet].filter(letter => !room.used.includes(letter));
-    const available = remaining.length ? remaining : [...room.config.letters];
+    return remaining.length ? remaining : [...room.config.letters];
+  }
+  function next(room, now) {
+    const available = availableLetters(room);
     const letter = available[choose(available.length)];
     room.used.push(letter);
-    const starts = now + 4200;
+    const starts = now + 10000;
     room.round = {
       id: id(), number: room.results.length + 1, letter, starts, deadline: starts + room.config.seconds * 1000,
       players: participants(room).map(({ id, name }) => ({ id, name })), entries: {}, edits: {}
@@ -101,6 +104,11 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
       case 'create':
       case 'join': break;
       case 'state': return { state: view(room, player, now) };
+      case 'delete':
+        requireThat(player.host, 'Solo el anfitrión puede eliminar esta sala.', 403);
+        rooms.delete(room.code);
+        persist();
+        return { deleted: true };
       case 'ready':
         requireThat(room.phase === 'lobby', 'La sala de espera está cerrada.');
         player.ready = input.ready === true;
@@ -111,6 +119,17 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
         requireThat(participants(room).every(other => other.ready && now - other.seen < 5000), 'Espera a que todos los jugadores estén conectados y preparados.');
         next(room, now);
         break;
+      case 'reroll': {
+        requireThat(player.host, 'Solo el anfitrión puede volver a sortear.', 403);
+        requireThat(room.phase === 'round' && input.round === round.id && now < round.starts,
+          'El sorteo se cerró al empezar la ronda.', 409);
+        const previous = room.used.pop();
+        const options = availableLetters(room).filter(letter => letter !== previous);
+        if (options.length) round.letter = options[choose(options.length)];
+        room.used.push(round.letter);
+        requireThat(options.length, 'Solo hay una letra disponible para esta ronda.', 409);
+        break;
+      }
       case 'draft':
       case 'submit':
       case 'stop': {

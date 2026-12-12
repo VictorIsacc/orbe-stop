@@ -1,4 +1,4 @@
-import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js?v=0.2.8';
+import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js?v=0.2.10';
 import { alphabet, categories, correctionData, defaults, displayLetter, rouletteLetter, score } from './game.js?v=0.2.8';
 
 const personalDrawLength = 1400;
@@ -8,7 +8,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
     read, write, ranking, isOnlinePage } = ui;
   let state, leagueState, review, poll, ticker, requestInProgress, draftTimer;
   let roundsFeed, roundsRetry, pendingRoundRefresh;
-  let roomViewKey, personalDraw;
+  let roomViewKey, personalDraw, redrawUntil = 0;
   const alias = () => box(read('online-alias', ''), { required: true, maxLength: 24 });
   const whose = () => state.meta.host === state.uid;
   const inviteAddress = () => read('online-public-pwa', '') || undefined;
@@ -28,6 +28,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
     clearViewTimers();
     roomViewKey = null;
     personalDraw = null;
+    redrawUntil = 0;
     clearTimeout(roundsRetry);
     roundsFeed?.controller.abort();
     roundsFeed = null;
@@ -90,7 +91,14 @@ export function onlineInterface(ui, cloud = createCloud()) {
       read('online-room', '') && button('Volver a la última sala', () => act(() => {}, () => refresh(read('online-room', ''))), true))),
     panel(bar(button('Crear liga o campeonato', createLeagueForm), button('Unirme a una liga', () => joinForm('liga'), true),
       read('online-league', '') && button('Volver a la última liga', () => act(() => {}, () => showLeague(read('online-league', ''))), true))),
+    roomList(),
     bar(button('Dirección pública de la PWA', setPublicPage, true), back()));
+  }
+  function roomList() {
+    const rooms = read('online-recent-rooms', []) || [];
+    if (!rooms.length) return null;
+    return panel(el('h2', {}, 'Salas recientes'), el('ul', {}, rooms.map(room =>
+      el('li', {}, button(room.title + ' · ' + room.code.slice(0, 6), () => act(() => {}, () => refresh(room.code)), true)))));
   }
   function setPublicPage() {
     const input = box(inviteAddress() || '', { type: 'url', placeholder: 'https://usuario.github.io/orbe-stop/' });
@@ -157,6 +165,15 @@ export function onlineInterface(ui, cloud = createCloud()) {
     const next = await cloud.room(code);
     if (!isOnlinePage()) return;
     state = next;
+    if (previous?.code !== code || previous.current !== next.current) redrawUntil = 0;
+    else if (previous.round?.letter && next.round?.letter && previous.round.letter !== next.round.letter) {
+      redrawUntil = Math.min(next.round.starts, Date.now() + 900);
+    }
+    if (!background || previous?.code !== code) {
+      const recent = read('online-recent-rooms', []) || [];
+      write('online-recent-rooms', [{ code, title: next.meta.title }, ...recent.filter(item => item.code !== code)].slice(0, 20));
+      write('online-room', code);
+    }
     const stoppedBy = next.stops[next.current];
     if (stoppedBy && previous?.code === code && !previous.stops[next.current] && !next.published) {
       ui.stopAnnouncement(next.members[stoppedBy]?.name || 'Un jugador');
@@ -217,7 +234,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
       const end = deadline();
       const live = state.meta.mode === 'live';
       const intro = round.starts - now;
-      const spinning = (live && intro > 3000) || personalDraw === state;
+      const spinning = (live && (intro > 3000 || (intro > 0 && now < redrawUntil))) || personalDraw === state;
       const shown = !spinning && (!live || intro <= 3000) ? round.letter : null;
       const sign = spinning ? rouletteLetter(now) : shown || '—';
       if (letter.textContent !== sign) letter.textContent = sign;
@@ -261,11 +278,13 @@ export function onlineInterface(ui, cloud = createCloud()) {
     }
     const reviewNow = document.getElementById('online-review-now');
     if (reviewNow) reviewNow.hidden = !allFinished(state, now);
+    const reroll = document.getElementById('online-reroll');
+    if (reroll) reroll.hidden = !round || now >= round.starts;
   }
   function renderRoom(force = false) {
     const revisions = state.published ? state.results.map(result => result.revision || 0).join(',') : '';
     const key = [state.code, state.current, state.published, !!closed(), state.attempt != null, !!state.round?.letter, !!state.own?.final,
-      !!review, state.members[state.uid]?.ready, revisions, state.canRevise].join('|');
+      !!review, state.members[state.uid]?.ready, revisions, state.canRevise, state.management].join('|');
     if (!force && roomViewKey === key) { updateRoundStatus(); syncRoomResults(); return; }
     roomViewKey = key;
     clearViewTimers();
@@ -273,6 +292,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
     const roster = el('ul', { id: 'online-members' });
     const invitation = invited('invitación', inviteMessage(state.code, 'en-linea', inviteAddress()));
     const actions = [button('Actualizar', () => act(() => {}), true), button('Jugar por Internet', menu, true), back()];
+    if (whose() && state.management) actions.unshift(button('Eliminar sala', deleteOnlineRoom, true));
     const panels = [];
     if (!state.current) {
       panels.push(panel(el('h2', {}, 'Jugadores'), roster, invitation,
@@ -320,6 +340,19 @@ export function onlineInterface(ui, cloud = createCloud()) {
     updateRoundStatus();
     syncRoomResults();
   }
+  function deleteOnlineRoom() {
+    const active = state;
+    const detail = active.meta.league
+      ? 'Se borrarán la sala y sus rondas. Sus puntos se quitarán de la clasificación de la liga.'
+      : 'Se borrarán la sala y sus rondas. Los invitados perderán el acceso.';
+    ui.confirmAction('Eliminar sala', detail, () => act(() => cloud.deleteRoom(active), () => {
+      const recent = (read('online-recent-rooms', []) || []).filter(item => item.code !== active.code);
+      write('online-recent-rooms', recent);
+      if (read('online-room', '') === active.code) write('online-room', recent[0]?.code || '');
+      menu();
+      notice('Sala eliminada.');
+    }));
+  }
   function syncRoomResults() {
     const section = document.getElementById('online-rank');
     const signature = JSON.stringify(state.ranking);
@@ -364,7 +397,9 @@ export function onlineInterface(ui, cloud = createCloud()) {
           state.meta.mode === 'live' && state.meta.early && button('¡STOP!', () => submit(true, true), false,
             { id: 'online-stop', disabled: true })));
     }
-    return timeLimit || input ? [header, panel(timeLimit, input)] : [header];
+    const reroll = whose() && state.management && bar(button('Volver a sortear', () =>
+      act(() => cloud.reroll(state)), true, { id: 'online-reroll', hidden: true }));
+    return timeLimit || input || reroll ? [header, panel(reroll, timeLimit, input)] : [header];
   }
   function queueDraft(values, delay = 300) {
     const code = state.code, current = state.current;
@@ -420,11 +455,16 @@ export function onlineInterface(ui, cloud = createCloud()) {
     leagueState = await cloud.league(code);
     if (!isOnlinePage()) return;
     const message = inviteMessage(code, 'liga', inviteAddress());
+    const isOwner = leagueState.meta.owner === leagueState.uid;
+    const archived = !!leagueState.meta.archivedAt;
     show(leagueState.meta.title, (leagueState.meta.kind === 'championship' ? 'Campeonato por puntos' : 'Liga')
-      + ' · Código ' + code, panel(invited('invitación', message)),
+      + (archived ? ' · Archivada' : '') + ' · Código ' + code, !archived && panel(invited('invitación', message)),
     panel(el('h2', {}, 'Clasificación acumulada'), text(leagueState.count + ' rondas publicadas'), ranking(leagueState.ranking),
       ui.resultButtons({ title: leagueState.meta.title, ranking: leagueState.ranking })),
-    bar(leagueState.meta.owner === leagueState.uid && button('Crear partida de la liga', () => createRoomForm(code)),
+    bar(isOwner && !archived && button('Crear partida de la liga', () => createRoomForm(code)),
+      isOwner && !archived && leagueState.management && button('Archivar liga', () =>
+        ui.confirmAction('Archivar liga', 'La clasificación seguirá disponible. La liga dejará de aceptar nuevas partidas y jugadores.',
+          () => act(() => cloud.archiveLeague(leagueState), () => showLeague(code))), true),
       button('Actualizar', () => act(() => {}, () => showLeague(code)), true), button('Jugar por Internet', menu, true), back()));
   }
   return { menu, stopTimers };

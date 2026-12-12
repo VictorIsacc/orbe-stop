@@ -1,4 +1,4 @@
-import { createRooms } from './rooms.js?v=0.2.8';
+import { createRooms } from './rooms.js?v=0.2.10';
 
 export function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem('orbe-stop:' + key)) ?? fallback; }

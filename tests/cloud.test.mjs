@@ -122,3 +122,25 @@ test('solo el anfitrión rectifica en la ruta de la ronda publicada y rechaza un
   assert.equal(updated.rows[0].total, 0);
   await assert.rejects(cloud.revise(state, result, 'host', 0, edit), /Los resultados han cambiado/);
 });
+
+test('el borrado online de una sala enlazada actualiza la liga en la misma operación', async () => {
+  const code = 'a'.repeat(32), league = 'b'.repeat(32);
+  const writes = [];
+  const cloud = createCloud({
+    config: { apiKey: 'fixture', projectId: 'demo-test', databaseURL: 'https://db.example.test' },
+    storage: { getItem: () => JSON.stringify({ uid: 'host', token: 'test-token', expires: Date.now() + 120000 }) },
+    http: async (target, options) => {
+      if (!options.method) {
+        assert.equal(target.pathname, '/stopV1/leagues/' + league + '/matches/' + code + '.json');
+        return Response.json({ '01': true });
+      }
+      writes.push({ path: target.pathname, method: options.method, value: JSON.parse(options.body) });
+      return new Response(null, { status: 204 });
+    }
+  });
+  const room = { code, uid: 'host', management: true, meta: { host: 'host', league } };
+  await assert.rejects(cloud.deleteRoom({ ...room, uid: 'guest' }), /Solo el anfitrión/);
+  await cloud.deleteRoom(room);
+  assert.deepEqual(writes, [{ path: '/stopV1.json', method: 'PATCH',
+    value: { ['rooms/' + code]: null, ['leagues/' + league + '/matches/' + code]: null } }]);
+});

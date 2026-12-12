@@ -101,7 +101,8 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
   async function databaseUrl(path) {
     const who = await authenticate();
     const base = new URL(config.databaseURL);
-    const url = new URL('/' + namespace + '/' + path.split('/').map(encodeURIComponent).join('/') + '.json', base);
+    const branch = path ? '/' + path.split('/').map(encodeURIComponent).join('/') : '';
+    const url = new URL('/' + namespace + branch + '.json', base);
     url.search = base.search;
     url.searchParams.set('auth', who.token);
     return url;
@@ -140,6 +141,16 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
       checkReviewAfter = time() + 10000;
     }
     return reviewAvailable;
+  }
+  let canManage = false, checkManagementAfter = 0;
+  async function supportsManagement() {
+    if (canManage || time() < checkManagementAfter) return canManage;
+    try { await access('roomManagement'); canManage = true; }
+    catch (error) {
+      if (![401, 403].includes(error.status)) throw error;
+      checkManagementAfter = time() + 10000;
+    }
+    return canManage;
   }
   async function watchBranch(code, branch, onChange, signal) {
     const url = await databaseUrl(roomPath(code) + '/' + branch);
@@ -206,9 +217,9 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
   }
   async function room(code) {
     const path = roomPath(code);
-    const [meta, members, rounds, stops, published, enhanced, canRevise] = await Promise.all(
+    const [meta, members, rounds, stops, published, enhanced, canRevise, management] = await Promise.all(
       ['meta','members','rounds','stops','results'].map(branch => access(path + '/' + branch))
-        .concat(supportsTimedRounds(), supportsResultReview())
+        .concat(supportsTimedRounds(), supportsResultReview(), supportsManagement())
     );
     check(meta, 'No se encuentra la partida.');
     const order = Object.keys(rounds || {}).sort();
@@ -246,7 +257,7 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return { code, uid: who.uid, meta, members: members || {}, rounds: rounds || {}, stops: stops || {},
       current, round: letter ? { ...round, letter } : round, own, enhanced, attempt, attempts, deliveries, earlyReview,
-      results, published: published?.[current] != null, ranking: standings(results), canRevise };
+      results, published: published?.[current] != null, ranking: standings(results), canRevise, management };
   }
   async function ready(code, ready) {
     const who = await authenticate();
@@ -260,7 +271,7 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
       const members = Object.values(state.members);
       check(members.length >= 2 && members.every(player => player.ready), 'Espera a que haya al menos dos jugadores y todos estén preparados.');
     }
-    const start = time() + (state.meta.mode === 'live' ? 10000 : 6000);
+    const start = time() + (state.meta.mode === 'live' || state.management ? 10000 : 6000);
     const letter = clean(data.letter, 1).toUpperCase();
     check(alphabet.includes(letter) && letter.length === 1, 'Introduce una letra.');
     const end = state.meta.mode === 'deferred' ? Number(data.until) : start + 1000 * Number(data.seconds);
@@ -274,6 +285,29 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
       check(end - start >= seconds * 1000, 'El plazo general debe permitir completar todo el tiempo de juego.');
       await access(path, 'PATCH', { ['rounds/' + key]: { starts: start, ends: end, seconds }, ['letters/' + key]: letter });
     } else await access(path + '/rounds/' + key, 'PUT', { letter, starts: start, ends: end });
+  }
+  async function reroll(state) {
+    check(state.uid === state.meta.host && state.management && roundId(state.current), 'Solo el anfitrión puede volver a sortear.');
+    check(state.round && time() < state.round.starts, 'El sorteo se cerró al empezar la ronda.');
+    const path = roomPath(state.code);
+    const previous = state.round.seconds ? await access(path + '/letters/' + state.current) : state.round.letter;
+    const options = [...alphabet].filter(letter => letter !== previous);
+    const letter = options[crypto.getRandomValues(new Uint8Array(1))[0] % options.length];
+    if (state.round.seconds) await access(path + '/letters/' + state.current, 'PUT', letter);
+    else await access(path + '/rounds/' + state.current, 'PATCH', { letter });
+  }
+  async function deleteRoom(state) {
+    check(state.uid === state.meta.host && state.management, 'Solo el anfitrión puede eliminar esta sala.');
+    const room = roomPath(state.code);
+    if (state.meta.league) {
+      const link = leaguePath(state.meta.league) + '/matches/' + state.code;
+      // The room and its contribution to the league are removed together.
+      if (await access(link)) {
+        await access('', 'PATCH', { [room]: null, [link]: null });
+        return;
+      }
+    }
+    await access(room, 'DELETE');
   }
   async function startAttempt(state) {
     check(state.round.seconds && state.attempt == null && !state.earlyReview, 'El turno ya ha empezado o la ronda está cerrada.');
@@ -348,7 +382,9 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
   }
   async function linkResult(state) {
-    const link = leaguePath(state.meta.league) + '/matches/' + state.code + '/' + state.current;
+    const league = leaguePath(state.meta.league);
+    if (state.management && await access(league + '/meta/archivedAt')) return;
+    const link = league + '/matches/' + state.code + '/' + state.current;
     try { await access(link, 'PUT', true); }
     catch (error) { if (await access(link) !== true) throw error; }
   }
@@ -375,7 +411,7 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
   }
   async function league(code) {
     const path = leaguePath(code);
-    const [meta, matches] = await Promise.all([access(path + '/meta'), access(path + '/matches')]);
+    const [meta, matches, management] = await Promise.all([access(path + '/meta'), access(path + '/matches'), supportsManagement()]);
     check(meta, 'No se encuentra la liga.');
     const results = [];
     for (const [room, rounds] of Object.entries(matches || {})) {
@@ -383,10 +419,14 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
       const snapshots = await access(roomPath(room) + '/results');
       for (const round of Object.keys(rounds)) if (snapshots?.[round]) results.push(JSON.parse(snapshots[round].payload));
     }
-    return { code, meta, uid: (await authenticate()).uid, ranking: standings(results), count: results.length };
+    return { code, meta, uid: (await authenticate()).uid, ranking: standings(results), count: results.length, management };
+  }
+  async function archiveLeague(league) {
+    check(league.uid === league.meta.owner && league.management, 'Solo el propietario puede archivar la liga.');
+    await access(leaguePath(league.code) + '/meta/archivedAt', 'PUT', serverTime);
   }
   return { createRoom, joinRoom, room,
     watchRounds: (code, callback, signal) => watchBranch(code, 'rounds', callback, signal),
     watchStops: (code, callback, signal) => watchBranch(code, 'stops', callback, signal),
-    ready, schedule, startAttempt, openReview, submit, review, publish, revise, linkResult, createLeague, joinLeague, league };
+    ready, schedule, reroll, deleteRoom, startAttempt, openReview, submit, review, publish, revise, linkResult, createLeague, joinLeague, league, archiveLeague };
 }

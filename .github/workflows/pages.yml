@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'public/**'
+      - 'releases/STOP-Android.apk'
       - 'tools/stage-pages.mjs'
       - '.github/workflows/pages.yml'
 

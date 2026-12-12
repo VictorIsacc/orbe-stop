@@ -18,6 +18,7 @@
 - Escoge **Corrección semiautomática** para revisar las propuestas de STOP, o **Manual** para validar cada respuesta con contenido.
 - Con **STOP anticipado**, un jugador que complete todas las categorías puede cerrar la ronda para los demás. Cuando se deja desactivado, cada participante dispone del tiempo completo.
 - Espera a que aparezca la letra y termine la cuenta atrás. Escribe una palabra por categoría. Las respuestas llegan al anfitrión mientras escribes y se conservan las recibidas antes del cierre.
+- El anfitrión puede pulsar **Volver a sortear** durante la cuenta atrás. Al empezar el turno la letra queda fijada.
 - **Entregar** bloquea tus respuestas. **¡STOP!** cierra la ronda para todos si completaste las categorías y la opción está activada.
 - Puedes guardar las categorías y el resto de ajustes como favoritos. En **Ajustes** puedes cambiar el tema, ampliar el texto o silenciar los avisos.
 

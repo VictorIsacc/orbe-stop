@@ -5,11 +5,21 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.util.AtomicFile;
+import android.view.Gravity;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebResourceError;
@@ -20,6 +30,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -109,24 +120,73 @@ public final class MainActivity extends Activity {
 
     private void showHome() {
         root();
+        root.setBackgroundColor(Color.rgb(20, 25, 31));
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         root.addView(scroll);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(20), dp(20), dp(24));
+        content.setPadding(dp(20), dp(20), dp(20), dp(28));
         scroll.addView(content);
-        content.addView(label("STOP", 40));
-        content.addView(label("By Orbe Technology", 18));
-        content.addView(button(server != null && host ? "Volver a la sala de este móvil" :"Crear partida en este móvil", () -> start(true)));
-        content.addView(button("Unirme a una partida", this::join));
-        content.addView(button("Jugar por Internet", () -> start(false, "online")));
-        content.addView(button("Practicar en solitario", () -> start(false)));
-        content.addView(button("Guía", this::guide));
-        if (server != null && host) content.addView(button("Detener servidor", () ->
+        LinearLayout identity = new LinearLayout(this);
+        identity.setGravity(Gravity.CENTER_VERTICAL);
+        identity.setPadding(dp(18), dp(16), dp(18), dp(16));
+        identity.setBackground(homeSurface(Color.rgb(43, 31, 39)));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.stop_icon);
+        logo.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        identity.addView(logo, new LinearLayout.LayoutParams(dp(82), dp(82)));
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
+        brand.setPadding(dp(10), 0, 0, 0);
+        TextView name = label("STOP", 36);
+        name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        brand.addView(name);
+        brand.addView(label("By Orbe Technology", 15));
+        identity.addView(brand);
+        content.addView(identity, new LinearLayout.LayoutParams(-1, -2));
+
+        homeAction(content, server != null && host ? "Volver a la sala de este móvil" : "Crear partida en este móvil",
+                "Haz de anfitrión en la misma wifi", true, () -> start(true));
+        homeAction(content, "Unirme a una partida", "Usa el enlace o la dirección del anfitrión", false, this::join);
+        homeAction(content, "Jugar por Internet", "Partidas en directo, con plazo y ligas", false, () -> start(false, "online"));
+        homeAction(content, "Practicar en solitario", "Juega a tu ritmo", false, () -> start(false));
+        homeAction(content, "Guía del juego", "Configuración, partidas y puntuación", false, this::guide);
+        if (server != null && host) homeAction(content, "Detener servidor", "Cierra la conexión con los invitados", false, () ->
             new AlertDialog.Builder(this).setTitle("Detener servidor")
                 .setMessage("Los demás jugadores perderán la conexión. Podrás recuperar la sala desde este móvil al volver a abrirla.")
                 .setPositiveButton("Detener", (dialog, selected) -> { stop(); showHome(); })
-                .setNegativeButton("Continuar jugando", null).show()));
+                .setNegativeButton("Continuar jugando", null).show());
+    }
+
+    private GradientDrawable homeSurface(int color) {
+        GradientDrawable surface = new GradientDrawable();
+        surface.setCornerRadius(dp(18));
+        surface.setColor(color);
+        surface.setStroke(dp(1), Color.rgb(67, 75, 88));
+        return surface;
+    }
+
+    private void homeAction(LinearLayout parent, String title, String detail, boolean featured, Runnable action) {
+        Button control = button(title, action);
+        int detailStart = title.length() + 1;
+        SpannableString copy = new SpannableString(title + "\n" + detail);
+        copy.setSpan(new StyleSpan(Typeface.BOLD), 0, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        copy.setSpan(new RelativeSizeSpan(.82f), detailStart, copy.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        copy.setSpan(new ForegroundColorSpan(featured ? 0xFFFFE0DE : 0xFFBBC7D6),
+                detailStart, copy.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        control.setText(copy);
+        control.setTextSize(17);
+        control.setTextColor(Color.WHITE);
+        control.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        control.setPadding(dp(16), dp(11), dp(16), dp(11));
+        control.setMinHeight(dp(68));
+        control.setStateListAnimator(null);
+        control.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+                homeSurface(featured ? 0xFFAA2A36 : 0xFF232D39), null));
+        LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2);
+        row.topMargin = dp(10);
+        parent.addView(control, row);
     }
 
     private void start(boolean lan) {

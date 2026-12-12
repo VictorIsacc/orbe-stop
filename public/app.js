@@ -1,9 +1,9 @@
 import { alphabet, categories, defaults, displayLetter, rouletteLetter } from './game.js?v=0.2.8';
-import { read, transport, write } from './transport.js?v=0.2.8';
+import { read, transport, write } from './transport.js?v=0.2.10';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
-import { onlineInterface } from './online-ui.js?v=0.2.8';
-import { whatsappURL } from './cloud.js?v=0.2.8';
+import { onlineInterface } from './online-ui.js?v=0.2.10';
+import { whatsappURL } from './cloud.js?v=0.2.10';
 import { playCountdown, playDelivery } from './sounds.js';
 import { localInvitationTarget, localShareLink } from './lan-invite.js';
 
@@ -22,7 +22,7 @@ const sessionKey = practiceEntry ? 'session-practice' : 'session';
 let mode = 'local', client = transport(mode), urls = [];
 let session, state, screen, rendered, revision = 0, offset = 0;
 let sending = false, polling = false, online = true, timer, toast, sound;
-let warningClock, warningSecond, deliverySoundUntil = 0, previewSoundUntil = 0, stopVoice;
+let warningClock, warningSecond, deliverySoundUntil = 0, previewSoundUntil = 0, stopVoice, redrawUntil = 0;
 let memoryDraft;
 function el(tag, props = {}, ...items) {
   const node = document.createElement(tag);
@@ -106,6 +106,9 @@ function modal(title, ...items) {
   if (!dialog.open) dialog.showModal();
 }
 const close = () => button('Cerrar', () => dialog.close(), true);
+function confirmAction(title, detail, action) {
+  modal(title, text(detail), bar(button(title, () => { dialog.close(); void action(); }), close()));
+}
 function preferences() {
   const theme = select([['auto','Seguir el dispositivo'], ['light','Claro'], ['dark','Oscuro']], prefs.theme);
   const zoom = select([['100','100 %'], ['115','115 %'], ['130','130 %']], prefs.zoom);
@@ -142,14 +145,16 @@ function menu() {
     card('Practicar en solitario', 'Juega a tu ritmo y revisa tus respuestas.', () => createForm('solo'))),
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
-    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.9', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
+    !android && button('Descargar APK para Android', downloadAndroid),
+    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.10', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
   page('Instrucciones del juego', '', panel(el('ol', {}, [
     'Comparte el enlace, código o QR de la sala. Cada invitado marca «Estoy preparado».',
     'Espera a que salga la letra y termine la cuenta atrás. Escribe una palabra por categoría. Al cerrar se conservan los borradores que ya recibió el servidor.',
-    'Con STOP anticipado, quien complete todas las categorías puede cerrar la ronda para todos.',
-    'El anfitrión revisa y publica. Por defecto, las respuestas únicas valen 10, las repetidas 5 y las incorrectas o vacías 0.',
+    'Con STOP anticipado, quien complete todas las categorías puede cerrar la ronda para todos. Si comete un error, obtiene cero puntos en toda la ronda.',
+    'El anfitrión revisa y publica. En puntuación clásica, por defecto las únicas valen 10, las repetidas 5 y las incorrectas o vacías 0.',
+    'En puntuación estratégica, cada categoría tiene 10 puntos por jugador. Las repetidas válidas reciben 5 cada una y las únicas válidas se reparten lo que queda.',
     'Gana quien acumula más puntos. Si hay empate, se puede disputar otra ronda.'
   ].map(line => el('li', {}, line)))),
   panel(el('h2', {}, 'Cómo configurar STOP'),
@@ -158,6 +163,22 @@ function instructions() {
       : 'Para jugar en la misma wifi ejecuta Iniciar-STOP.bat en el PC anfitrión. Entra por la dirección que muestra la consola y selecciona Jugar en red local → Crear partida. Comparte el enlace o QR desde la sala.'),
     text('Al crearla puedes cambiar las rondas, el tiempo, las letras, las categorías y los puntos. Guarda la selección como favorita para volver a usarla.'),
     text('En Ajustes puedes cambiar entre tema claro y oscuro, aumentar el tamaño del texto y silenciar el aviso de los últimos segundos.')), bar(back()));
+}
+function downloadAndroid() {
+  const file = 'https://victorisacc.github.io/orbe-stop/descargas/STOP-Android.apk';
+  page('STOP para Android', 'Instalador firmado de Orbe Technology · 0.2.10',
+    panel(el('h2', {}, 'Instalar el APK'), el('ol', {},
+      el('li', {}, 'Descarga el archivo desde esta página y ábrelo en el móvil Android.'),
+      el('li', {}, 'Si Android lo solicita, abre Ajustes y activa «Permitir desde esta fuente» para el navegador o gestor desde el que abriste el archivo. Vuelve al instalador y confirma.'),
+      el('li', {}, 'Puedes retirar ese permiso en Ajustes después de instalar STOP.')),
+    bar(el('a', { href: file, download: 'STOP-Android.apk', className: 'local-invite-link' }, 'Descargar STOP-Android.apk'),
+      el('a', { href: 'https://support.google.com/pixelphone/answer/7391672?hl=es', target: '_blank', rel: 'noopener noreferrer' }, 'Ayuda de Android'))),
+    panel(el('h2', {}, 'Jugar en red local'),
+      el('ol', {}, el('li', {}, 'Conectad los dispositivos a la misma wifi.'),
+        el('li', {}, 'En el Android anfitrión, abre STOP y pulsa «Crear partida en este móvil». Déjalo abierto durante la partida.'),
+        el('li', {}, 'Los invitados escanean el QR o abren el enlace de la sala en su navegador. Si no tenéis Internet, usad el QR o la dirección local directa.'),
+        el('li', {}, 'Cuando todos marquen «Estoy preparado», el anfitrión pulsa «Empezar partida».')),
+      button('Reglas del juego', instructions, true)), bar(back()));
 }
 async function localMenu() {
   page('Jugar en red local', 'Comprobando el servidor…'); screen = 'checking';
@@ -255,6 +276,8 @@ function adopt(next, started) {
   if (state?.code === next.code && next.round?.stoppedBy && next.round.id === state.round?.id && !state.round.stoppedBy) {
     stopAnnouncement(next.members.find(player => player.id === next.round.stoppedBy)?.name || 'Un jugador');
   }
+  if (state?.code !== next.code || state?.round?.id !== next.round?.id) redrawUntil = 0;
+  else if (next.round && state.round.letter !== next.round.letter) redrawUntil = Math.min(next.round.starts, next.now + 900);
   state = next; online = true;
   if (state.own) revision = Math.max(revision, state.own.revision);
   persistResult();
@@ -282,6 +305,13 @@ async function command(action, extra = {}, sentRevision) {
   try {
     const response = await client.send({ action, code: active.code, ...extra }, active.token);
     if (active !== session) return false;
+    if (response.deleted) {
+      session = state = null;
+      write(sessionKey, null);
+      menu();
+      notice('Sala eliminada.');
+      return true;
+    }
     if (sentRevision != null) {
       const current = draft();
       if (current?.revision <= sentRevision) {
@@ -341,6 +371,8 @@ function renderRoom(force = false) {
   if (state.phase === 'review') reviewView();
   if (state.phase === 'results' || state.phase === 'finished') resultsView();
   syncLocalRounds();
+  if (state.me.host && !state.solo) main.append(bar(button('Eliminar sala', () =>
+    confirmAction('Eliminar sala', 'Se borrarán las rondas guardadas en esta sala. Los invitados perderán el acceso.', () => command('delete')), true)));
 }
 function memberList() {
   return el('ul', { id: 'members' }, state.members.map(player => el('li', {}, player.name,
@@ -428,7 +460,8 @@ function roundView() {
     el('p', { className: 'hint', id: 'draft-status', role: 'status' })) : panel(text('Podrás revisar las respuestas una vez cerrada la ronda.'));
   main.replaceChildren(el('section', { className: 'gamebar' }, el('div', { className: 'letter', id: 'letter', 'aria-label': 'Letra de la ronda' }),
     el('div', {}, el('strong', { id: 'round-status' }), el('progress', { id: 'progress', max: state.config.seconds, value: 0, 'aria-label': 'Tiempo restante' })),
-    el('strong', { id: 'time', className: 'time' })), answersBox,
+    el('strong', { id: 'time', className: 'time' })), state.me.host && bar(button('Volver a sortear',
+      () => command('reroll', { round: state.round.id }), true, { id: 'lan-reroll', hidden: true })), answersBox,
     ...(state.me.host && !state.solo ? [panel(el('p', { id: 'lan-deliveries' }))] : []), el('div', { id: 'lan-prior-rounds' }));
   updateClock();
 }
@@ -453,6 +486,7 @@ function countdownWarning(clock, seconds) {
 function updateClock() {
   if (!$('time') || state?.phase !== 'round') return;
   const now = Date.now() + offset, intro = Math.max(0, state.round.starts - now), remain = Math.max(0, state.round.deadline - now);
+  const spinning = intro > 3000 || (intro > 0 && now < redrawUntil);
   const seconds = Math.ceil((intro || remain) / 1000);
   const deliveries = $('lan-deliveries');
   if (deliveries) {
@@ -460,13 +494,14 @@ function updateClock() {
     const summary = delivered.length + ' de ' + state.members.filter(player => player.plays).length + ' jugadores han entregado.';
     if (deliveries.textContent !== summary) deliveries.textContent = summary;
   }
-  $('letter').textContent = intro > 3000 ? rouletteLetter(now) : state.round.letter;
-  $('letter').classList.toggle('roulette', intro > 3000);
-  $('letter').classList.toggle('revealed', intro <= 3000);
+  $('letter').textContent = spinning ? rouletteLetter(now) : state.round.letter;
+  $('letter').classList.toggle('roulette', spinning);
+  $('letter').classList.toggle('revealed', !spinning);
   $('time').textContent = seconds + ' s';
   const letterName = displayLetter(state.round.letter);
-  const letterHint = intro <= 3000 && letterName !== state.round.letter ? ' · ' + letterName : '';
-  $('round-status').textContent = (intro ? (intro > 3000 ? 'Sorteando la letra' : 'Preparados') : 'Ronda ' + state.round.number) + letterHint;
+  const letterHint = !spinning && letterName !== state.round.letter ? ' · ' + letterName : '';
+  $('round-status').textContent = (intro ? (spinning ? 'Sorteando la letra' : 'Preparados') : 'Ronda ' + state.round.number) + letterHint;
+  if ($('lan-reroll')) $('lan-reroll').hidden = !intro;
   $('progress').value = intro ? state.config.seconds : remain / 1000;
   const writing = canWrite();
   for (const control of document.querySelectorAll('#answers input, #submit')) control.disabled = !writing;
@@ -648,7 +683,7 @@ function resultButtons(item) {
 }
 const onlineGame = onlineInterface({ el, button, panel, bar, fields, field, box, select, number, text, page: onlinePage,
   back, notice, copy, read, write, ranking, modal, dialog, resultButtons, answerKey, deliveryNotice, countdownWarning,
-  lookupLink, editAnswer, publishedTable, syncPublished, stopAnnouncement, pointsLabel,
+  lookupLink, editAnswer, publishedTable, syncPublished, stopAnnouncement, pointsLabel, confirmAction,
   isOnlinePage: () => screen === 'online' });
 function openOnline() { onlineGame.menu(); }
 function resultsView() {

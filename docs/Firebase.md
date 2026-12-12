@@ -26,6 +26,8 @@ El código de invitación concede el acceso a la sala o liga. El propietario del
 
 Publica las reglas 0.2.8 para habilitar la puntuación estratégica, la penalización STOP en las nuevas salas y la rectificación de resultados por Internet. Las salas ya creadas mantienen la puntuación con la que empezaron.
 
+Las reglas 0.2.10 añaden el nuevo sorteo antes del inicio, el borrado individual de salas por el anfitrión y el archivo de ligas por su propietario. Eliminar una sala enlazada retira sus puntos de la liga en la misma operación. Archivar una liga conserva la clasificación e impide nuevas altas y partidas vinculadas.
+
 En una ronda diferida nueva, el anfitrión configura un plazo general y el tiempo por jugador. Al pulsar **Comenzar mi turno**, Firebase registra el inicio y permite ver la letra. Solo admite el inicio si queda tiempo para jugar el turno entero. **Entregar** cierra las respuestas de ese jugador. Al agotar el turno se conserva el último borrador que llegó a Firebase. El anfitrión puede pulsar **Cerrar y revisar las respuestas** cuando todos los inscritos han entregado o agotado su turno. Si quedan personas pendientes, la revisión se abre al llegar el plazo general. La lista **Entregas** y el aviso sonoro funcionan en la sala abierta en pantalla.
 
 Las salas caducan para nuevas escrituras de juego como máximo en 31 días. La caducidad deja disponibles los resultados ya publicados. Firebase Spark no borra automáticamente los datos por esa fecha. Desde la consola del proyecto podrás eliminar salas antiguas cuando proceda, conservando las que estén vinculadas a una clasificación permanente.
@@ -54,7 +56,7 @@ El guion usa solamente `127.0.0.1` y comprueba acceso ajeno, borradores privados
 
 ## Publicación en GitHub Pages
 
-El repositorio dedicado se llama `orbe-stop`, para que su dirección conserve el alcance `/orbe-stop/`. El flujo manual **Publicar STOP en GitHub Pages** comprueba el proyecto y publica los contenidos públicos de la web. En el repositorio, selecciona **Settings → Pages → Source → GitHub Actions**. Ejecuta el flujo y espera hasta que indique la URL publicada. El APK, los datos de salas, las credenciales de firma y los archivos internos del servidor quedan fuera del sitio.
+El repositorio dedicado se llama `orbe-stop`, para que su dirección conserve el alcance `/orbe-stop/`. El flujo **Publicar STOP en GitHub Pages** comprueba el proyecto y publica la PWA junto con el APK firmado de `releases/STOP-Android.apk`. En el repositorio, selecciona **Settings → Pages → Source → GitHub Actions**. Los datos de salas, las credenciales de firma y los archivos internos del servidor quedan fuera del sitio.
 
 Cuando la web responda, prueba un enlace `?en-linea=<código>` en una pestaña independiente. Debe mostrar el formulario de entrada, con el código ya rellenado. La prueba requiere una sala abierta y las reglas de Firebase publicadas para completar el acceso.
 
