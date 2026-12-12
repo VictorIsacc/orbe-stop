@@ -418,7 +418,7 @@ async function activateSound() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) return;
   sound ??= new Audio();
-  stopVoice ??= fetch('./assets/stop.wav').then(response => response.ok ? response.arrayBuffer() : null)
+  stopVoice ??= fetch('./assets/stop.wav?v=2').then(response => response.ok ? response.arrayBuffer() : null)
     .then(bytes => bytes && sound.decodeAudioData(bytes)).catch(() => null);
   if (sound.state !== 'running') await sound.resume();
 }
