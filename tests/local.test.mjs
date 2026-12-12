@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { makeServer } from '../server/index.mjs';
 import { normalize } from '../public/game.js';
+import { localInvitationTarget, localShareLink } from '../public/lan-invite.js';
 import { matrix } from '../public/qr.js';
 
 async function boot(options) {
@@ -63,6 +64,22 @@ test('genera una matriz QR que admite enlaces locales e ignora textos demasiado 
   assert.equal(grid.length, 37);
   assert(grid.every(row => row.length === 37 && row.every(cell => cell === 0 || cell === 1)));
   assert.equal(matrix('a'.repeat(107)), null);
+});
+
+test('la invitación de WhatsApp conserva la sala local y rechaza destinos ajenos', () => {
+  const direct = new URL('http://192.168.1.34:8787/orbe-stop/?sala=0123456789');
+  const shared = new URL(localShareLink(direct));
+  assert.equal(shared.origin, 'https://victorisacc.github.io');
+  assert.equal(shared.search, '');
+  assert.equal(localInvitationTarget(shared.hash), direct.href);
+  assert.equal(localShareLink(new URL('http://172.31.0.2/orbe-stop/?sala=ABCDEF1234')),
+    'https://victorisacc.github.io/orbe-stop/#wifi=172.31.0.2:80/ABCDEF1234');
+  for (const fragment of ['#wifi=8.8.8.8:8787/0123456789', '#wifi=127.0.0.1:8787/0123456789',
+    '#wifi=192.168.1.34:65536/0123456789', '#wifi=192.168.1.256:8787/0123456789',
+    '#wifi=192.168.1.34:8787/../../otro', '#wifi=192.168.1.34:8787/0123456789&url=https://example.com']) {
+    assert.equal(localInvitationTarget(fragment), null);
+  }
+  assert.equal(localShareLink(new URL('https://victorisacc.github.io/orbe-stop/?sala=0123456789')), null);
 });
 
 test('rectificar una ronda estratégica cambia la penalización sin alterar el turno actual', async t => {

@@ -4,7 +4,7 @@
 
 1. Conectad los teléfonos a la wifi principal del mismo router. También podéis usar un punto de acceso móvil que permita la comunicación entre dispositivos.
 2. En la app, pulsa **Crear partida en este móvil**. Elige un nombre, las rondas, el tiempo, las letras y las categorías. Pulsa **Crear sala**.
-3. Comparte el enlace o muestra el QR. Deja STOP abierto en el móvil anfitrión durante la partida.
+3. Pulsa **Compartir por WhatsApp**. El invitado toca el enlace y luego **Abrir partida local**. Si estáis sin Internet, muestra el QR o copia la dirección local. Deja STOP abierto en el móvil anfitrión durante la partida.
 4. Cada invitado escribe un nombre y pulsa **Estoy preparado**. Cuando todos estén listos, pulsa **Empezar partida**.
 
 ## Unirte desde otro teléfono

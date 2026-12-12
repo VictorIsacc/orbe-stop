@@ -35,6 +35,8 @@
 
 ## Decisiones para retomar
 
+- STOP 0.2.9 comparte las invitaciones de wifi por WhatsApp como un enlace HTTPS pulsable. El invitado abre la página de STOP y pulsa «Abrir partida local» para conectar con el anfitrión en la misma red. El código y la IP están en el fragmento del enlace. El QR y la opción de copiar mantienen la dirección directa para jugar sin una conexión a Internet.
+
 - STOP 0.2.8 añade la lupa en el corrector y los resultados, puntuación clásica o estratégica, STOP disponible al completar todas las categorías, penalización total si quien lo pulsa falla una respuesta, y rectificación exclusiva del anfitrión con recálculo de la clasificación. El aviso reproduce «Quieto, Parao. que stop sa pulsao» con voz femenina es-ES, entonación cómica, ritmo más pausado y 1,3 segundos de silencio inicial. La señal animada permanece visible mientras dura la voz, o tres segundos con el sonido desactivado. Hacen falta las reglas 0.2.8 para habilitar la nueva puntuación y la rectificación online. Las solicitudes de revisión no forman parte del alcance confirmado.
 - En el modo estratégico, cada categoría parte de 10 puntos por participante. Las repetidas válidas reciben 5 cada una y las únicas válidas se reparten lo restante por igual, hasta dos decimales. Si no hay únicas, el sobrante queda sin asignar. En las rondas cerradas por tiempo no se aplica penalización.
 

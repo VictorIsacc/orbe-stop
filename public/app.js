@@ -5,6 +5,7 @@ import { recognized, similar } from './words.js';
 import { onlineInterface } from './online-ui.js?v=0.2.8';
 import { whatsappURL } from './cloud.js?v=0.2.8';
 import { playCountdown, playDelivery } from './sounds.js';
+import { localInvitationTarget, localShareLink } from './lan-invite.js';
 
 const $ = id => document.getElementById(id);
 const main = $('main');
@@ -141,7 +142,7 @@ function menu() {
     card('Practicar en solitario', 'Juega a tu ritmo y revisa tus respuestas.', () => createForm('solo'))),
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
-    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.8', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
+    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.9', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
   page('Instrucciones del juego', '', panel(el('ol', {}, [
@@ -166,8 +167,9 @@ async function localMenu() {
     page('Jugar en red local', 'Conecta los dispositivos a la misma wifi.', panel(bar(button('Crear partida', () => createForm('local')), button('Unirme a una partida', () => joinForm(), true))), bar(back()));
   } catch {
     if (screen !== 'checking') return;
-    page('Jugar en red local', '', panel(text('Ejecuta Iniciar-STOP.bat en el ordenador anfitrión. Abre en el navegador la dirección que aparece en la consola.'),
-      text('Si otro dispositivo no entra, comprueba la wifi, el permiso de Node.js en redes privadas de Windows y que el router o punto de acceso permita la comunicación entre dispositivos.'), button('Volver a comprobar', localMenu)), bar(back()));
+    page('Jugar en red local', '', panel(text('Para unirte, abre el enlace de la sala o escanea el QR desde la misma wifi.'),
+      text('Para crear la sala desde Android, abre el APK y pulsa «Crear partida en este móvil». Si el anfitrión es un PC con Windows, ejecuta Iniciar-STOP.bat y abre la dirección que indica la consola.'),
+      button('Volver a comprobar', localMenu)), bar(back()));
   }
 }
 function createForm(selected) {
@@ -354,11 +356,19 @@ async function copy(message) {
   }
 }
 function lobby() {
-  const nativeAddress = /^localhost$|^127\./.test(location.hostname) ? [] : [location.origin + location.pathname];
+  const nativeAddress = location.protocol === 'http:' && !/^localhost$|^127\./.test(location.hostname)
+    ? [location.origin + location.pathname] : [];
   const addresses = urls.length ? urls : nativeAddress;
   const invitations = addresses.map(address => {
     const url = new URL(address); url.searchParams.set('sala', state.code);
-    return [text(el('a', { href: url.href }, url.href)), button('Copiar enlace', () => copy(url.href), true), drawQr(url.href)];
+    const share = state.me.host && localShareLink(url);
+    return [text(el('a', { href: url.href }, url.href)), bar(
+      share && (android
+        ? button('Compartir por WhatsApp', () => {
+          if (prompt('orbe-stop:share-local', share) !== 'ok') notice('No se pudo abrir WhatsApp. Puedes copiar el enlace local o usar el QR.');
+        })
+        : el('a', { href: whatsappURL(share), target: '_blank', rel: 'noopener noreferrer' }, 'Compartir por WhatsApp')),
+      button('Copiar enlace', () => copy(url.href), true)), drawQr(url.href)];
   });
   const control = state.me.host ? button('Empezar partida', () => command('start')) :
     button(state.members.find(player => player.id === state.me.id).ready ? 'Marcar como no preparado' : 'Estoy preparado',
@@ -366,6 +376,12 @@ function lobby() {
   main.replaceChildren(el('h1', {}, state.config.title), text('Sala de espera'), panel(el('h2', {}, 'Jugadores'), memberList(), bar(control, back())),
     !state.solo ? panel(el('h2', {}, 'Invitar a jugadores'), text(['Código de sala ', el('strong', {}, state.code)]),
       addresses.length ? invitations : text('Conecta el servidor a la wifi para obtener una dirección IP para los invitados.')) : document.createTextNode(''));
+}
+function openLocalInvitation() {
+  const target = localInvitationTarget(location.hash);
+  page('Invitación de STOP', target ? 'Conéctate a la misma wifi que el anfitrión.' : 'Pide al anfitrión un enlace nuevo.',
+    target && panel(bar(el('a', { className: 'local-invite-link', href: target, referrerPolicy: 'no-referrer' }, 'Abrir partida local')),
+      text('Si no abre, comprueba que STOP siga abierto en el dispositivo anfitrión.')), bar(back()));
 }
 function draftKey() { return state?.round ? 'draft:' + state.code + ':' + state.me.id + ':' + state.round.id : ''; }
 function draft() {
@@ -681,7 +697,9 @@ if (window.isSecureContext && 'serviceWorker' in navigator) {
     .catch(error => console.warn('Modo sin conexión:', error.message));
 }
 const saved = read(sessionKey, null);
-if (onlineInvitation || leagueInvitation || android && params.has('online')) {
+if (location.hash.startsWith('#wifi=')) {
+  openLocalInvitation();
+} else if (onlineInvitation || leagueInvitation || android && params.has('online')) {
   onlineGame.menu(onlineInvitation, leagueInvitation);
 } else if (saved && (!invitation || saved.code === invitation.toUpperCase())) {
   menu();

@@ -301,6 +301,30 @@ public final class MainActivity extends Activity {
         } catch (RuntimeException error) { return null; }
     }
 
+    private void shareLocalLink(String value) {
+        Uri link = Uri.parse(value);
+        String fragment = link.getEncodedFragment();
+        if (!"https".equals(link.getScheme()) || !"victorisacc.github.io".equals(link.getEncodedAuthority())
+                || !LocalServer.PATH.equals(link.getEncodedPath()) || link.getEncodedQuery() != null
+                || fragment == null || !fragment.matches("wifi=[0-9.]{7,15}:[1-9][0-9]{0,4}/[0-9A-Fa-f]{10}")) {
+            throw new IllegalArgumentException("Invitación incorrecta");
+        }
+        String[] parts = fragment.substring("wifi=".length()).split("/");
+        if (joinAddress("http://" + parts[0] + LocalServer.PATH + "?sala=" + parts[1]) == null) {
+            throw new IllegalArgumentException("Dirección de sala incorrecta");
+        }
+        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, value);
+        for (String packageName : new String[] { "com.whatsapp", "com.whatsapp.w4b" }) {
+            try {
+                startActivity(new Intent(share).setPackage(packageName));
+                return;
+            } catch (ActivityNotFoundException ignored) {
+                // Try WhatsApp Business or the system share sheet.
+            }
+        }
+        startActivity(Intent.createChooser(share, "Compartir invitación de STOP"));
+    }
+
     private void showGame(String address) {
         root();
         LinearLayout bar = new LinearLayout(this);
@@ -313,6 +337,15 @@ public final class MainActivity extends Activity {
         final Uri allowed = Uri.parse(address);
         browser.setWebChromeClient(new android.webkit.WebChromeClient() {
             @Override public boolean onJsPrompt(WebView view, String url, String message, String value, android.webkit.JsPromptResult result) {
+                if (host && url.startsWith(HOME) && "orbe-stop:share-local".equals(message)) {
+                    try {
+                        shareLocalLink(value);
+                        result.confirm("ok");
+                    } catch (IllegalArgumentException | ActivityNotFoundException error) {
+                        result.cancel();
+                    }
+                    return true;
+                }
                 if (!url.startsWith(HOME) || !"orbe-stop:share-png".equals(message)) return false;
                 try {
                     ResultsProvider.share(MainActivity.this, value);

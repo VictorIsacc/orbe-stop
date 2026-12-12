@@ -9,7 +9,7 @@ const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
 const dataDir = fileURLToPath(new URL('../data/', import.meta.url));
 const prefix = '/orbe-stop/';
 const files = new Set(['index.html', 'style.css', 'app.js', 'game.js', 'rooms.js', 'transport.js',
-  'online-ui.js', 'cloud.js', 'firebase-config.js', 'sounds.js',
+  'online-ui.js', 'cloud.js', 'firebase-config.js', 'sounds.js', 'lan-invite.js',
   'qr.js', 'words.js', 'manifest.webmanifest', 'sw.js', 'assets/logo.svg', 'assets/icon-192.png', 'assets/icon-512.png',
   'assets/icon-maskable.png', 'assets/apple-touch.png', 'assets/share.png', 'assets/stop.wav']);
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json',
