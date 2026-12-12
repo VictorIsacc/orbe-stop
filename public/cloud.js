@@ -1,5 +1,5 @@
 import { firebaseConfig } from './firebase-config.js';
-import { alphabet, answers, clean, normalize, score, settings, standings } from './game.js';
+import { alphabet, answers, clean, normalize, publishedRound, reviseResult, settings, standings } from './game.js?v=0.2.8';
 
 const namespace = 'stopV1';
 export const serverTime = { '.sv': 'timestamp' };
@@ -131,8 +131,18 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return timedRounds;
   }
-  async function watchRounds(code, onChange, signal) {
-    const url = await databaseUrl(roomPath(code) + '/rounds');
+  let reviewAvailable = false, checkReviewAfter = 0;
+  async function supportsResultReview(recheck = false) {
+    if (reviewAvailable || (!recheck && time() < checkReviewAfter)) return reviewAvailable;
+    try { await access('resultReview'); reviewAvailable = true; }
+    catch (error) {
+      if (![401, 403].includes(error.status)) throw error;
+      checkReviewAfter = time() + 10000;
+    }
+    return reviewAvailable;
+  }
+  async function watchBranch(code, branch, onChange, signal) {
+    const url = await databaseUrl(roomPath(code) + '/' + branch);
     const response = await http(url, {
       headers: { Accept: 'text/event-stream' }, cache: 'no-store', referrerPolicy: 'no-referrer', signal
     });
@@ -172,11 +182,14 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     const mode = timeMode(data);
     const name = alias(data.name);
     check(!config.soleValidBonus || await supportsTimedRounds(), 'Publica las reglas de Firebase de STOP 0.2.3 para activar el extra de puntuación.');
+    const updated = await supportsResultReview(true);
+    check(updated || config.scoring !== 'strategic', 'Publica las reglas de Firebase de STOP 0.2.8 para jugar por Internet con puntuación estratégica.');
     await access(roomPath(code), 'PATCH', {
       meta: { host: who.uid, title: config.title, mode, createdAt: serverTime, expiresAt: time() + 30 * day,
         categories: config.categories, league: data.league || '', early: mode === 'live' && config.early,
         correction: config.correction, unique: config.unique, duplicate: config.duplicate, invalid: config.invalid,
-        ...(config.soleValidBonus ? { soleValidBonus: true } : {}) },
+        ...(config.soleValidBonus ? { soleValidBonus: true } : {}),
+        ...(updated ? { scoring: config.scoring, stopPenalty: config.stopPenalty } : {}) },
       ['members/' + who.uid]: { name, joinedAt: serverTime, ready: true }
     });
     return code;
@@ -193,9 +206,9 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
   }
   async function room(code) {
     const path = roomPath(code);
-    const [meta, members, rounds, stops, published, enhanced] = await Promise.all(
+    const [meta, members, rounds, stops, published, enhanced, canRevise] = await Promise.all(
       ['meta','members','rounds','stops','results'].map(branch => access(path + '/' + branch))
-        .concat(supportsTimedRounds())
+        .concat(supportsTimedRounds(), supportsResultReview())
     );
     check(meta, 'No se encuentra la partida.');
     const order = Object.keys(rounds || {}).sort();
@@ -233,7 +246,7 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return { code, uid: who.uid, meta, members: members || {}, rounds: rounds || {}, stops: stops || {},
       current, round: letter ? { ...round, letter } : round, own, enhanced, attempt, attempts, deliveries, earlyReview,
-      results, published: published?.[current] != null, ranking: standings(results) };
+      results, published: published?.[current] != null, ranking: standings(results), canRevise };
   }
   async function ready(code, ready) {
     const who = await authenticate();
@@ -294,6 +307,7 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     const path = roomPath(state.code) + '/inputs/' + state.current;
     const early = state.earlyReview && time() < state.round.ends;
     const round = {
+      id: state.current, number: Number(state.current), stoppedBy: state.stops[state.current],
       letter: state.round.letter, entries: {}, edits: {},
       players: Object.entries(state.members).filter(([, member]) => member.joinedAt <= state.round.ends)
         .filter(([uid]) => !early || finishedAttempt(state, uid, time()))
@@ -308,18 +322,30 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     return round;
   }
   async function publish(state, review) {
-    const rows = score(state.meta, review);
-    check(state.meta.correction !== 'manual' || !rows.some(row => row.cells.some(cell => cell.pending)),
-      'Valida las respuestas pendientes antes de publicar.');
-    for (const row of rows) for (const cell of row.cells) cell.pending = false;
-    const payload = { id: state.current, number: Number(state.current), letter: review.letter, categories: state.meta.categories, rows };
     const path = roomPath(state.code);
-    const result = { payload: JSON.stringify(payload), publishedAt: serverTime };
+    const payload = publishedRound(state.meta, review);
+    const result = { payload: JSON.stringify(payload), publishedAt: serverTime, ...(state.canRevise ? { revision: 0 } : {}) };
     if (state.meta.league) {
       // The record is already durable when the league index is linked. A retry can just add that link.
       await access(path + '/results/' + state.current, 'PUT', result);
       await linkResult(state);
     } else await access(path + '/results/' + state.current, 'PUT', result);
+  }
+  async function revise(state, result, player, index, input) {
+    check(state.uid === state.meta.host && roundId(result.id), 'Solo el anfitrión puede corregir resultados.');
+    check(await supportsResultReview(true), 'Publica las reglas de Firebase de STOP 0.2.8 para rectificar los resultados.');
+    const revised = reviseResult(state.meta, result, player, index, input);
+    try {
+      await access(roomPath(state.code) + '/results/' + result.id, 'PATCH', {
+        payload: JSON.stringify(revised), revision: revised.revision
+      });
+    } catch (error) {
+      if ([401, 403].includes(error.status)) {
+        const latest = await access(roomPath(state.code) + '/results/' + result.id);
+        check((latest?.revision || 0) === (result.revision || 0), 'Los resultados han cambiado. Vuelve a abrir la corrección.');
+      }
+      throw error;
+    }
   }
   async function linkResult(state) {
     const link = leaguePath(state.meta.league) + '/matches/' + state.code + '/' + state.current;
@@ -359,5 +385,8 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return { code, meta, uid: (await authenticate()).uid, ranking: standings(results), count: results.length };
   }
-  return { createRoom, joinRoom, room, watchRounds, ready, schedule, startAttempt, openReview, submit, review, publish, linkResult, createLeague, joinLeague, league };
+  return { createRoom, joinRoom, room,
+    watchRounds: (code, callback, signal) => watchBranch(code, 'rounds', callback, signal),
+    watchStops: (code, callback, signal) => watchBranch(code, 'stops', callback, signal),
+    ready, schedule, startAttempt, openReview, submit, review, publish, revise, linkResult, createLeague, joinLeague, league };
 }

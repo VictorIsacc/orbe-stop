@@ -11,9 +11,9 @@ const prefix = '/orbe-stop/';
 const files = new Set(['index.html', 'style.css', 'app.js', 'game.js', 'rooms.js', 'transport.js',
   'online-ui.js', 'cloud.js', 'firebase-config.js', 'sounds.js',
   'qr.js', 'words.js', 'manifest.webmanifest', 'sw.js', 'assets/logo.svg', 'assets/icon-192.png', 'assets/icon-512.png',
-  'assets/icon-maskable.png', 'assets/apple-touch.png', 'assets/share.png']);
+  'assets/icon-maskable.png', 'assets/apple-touch.png', 'assets/share.png', 'assets/stop.wav']);
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json',
-  '.svg': 'image/svg+xml', '.png': 'image/png' };
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.wav': 'audio/wav' };
 
 export const privateAddress = ip => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(ip || '');
 export function lanUrls(port) {

@@ -1,4 +1,4 @@
-import { alphabet, answers, clean, normalize, roundClosed, score, settings, standings } from './game.js';
+import { alphabet, answers, clean, correctionData, normalize, publishedRound, reviseResult, roundClosed, score, settings, standings } from './game.js?v=0.2.8';
 
 const ttl = 24 * 60 * 60 * 1000;
 const randomHex = size => Array.from(crypto.getRandomValues(new Uint8Array(size)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -35,7 +35,7 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
       me: { id: player.id, host: player.host, plays: player.plays },
       members: room.members.map(({ id, name, host, plays, ready, seen }) =>
         ({ id, name, host, plays, ready, online: now - seen < 5000 })),
-      round: round && { id: round.id, number: round.number, letter: round.letter, starts: round.starts, deadline: round.deadline },
+      round: round && { id: round.id, number: round.number, letter: round.letter, starts: round.starts, deadline: round.deadline, stoppedBy: round.stoppedBy },
       own: round?.entries[player.id] || null,
       delivered: player.host && round ? Object.keys(round.entries).filter(id => round.entries[id].final) : undefined,
       review: room.phase === 'review' && player.host ? score(room.config, round) : null,
@@ -128,6 +128,7 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
         round.entries[player.id] = { values, revision, final: input.action !== 'draft' };
         if (input.action === 'stop') {
           round.deadline = now;
+          round.stoppedBy = player.id;
           room.phase = 'review';
         }
         break;
@@ -136,24 +137,21 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
         requireThat(player.host && room.phase === 'review' && input.round === round.id, 'La revisión no está disponible.', 403);
         requireThat(round.players.some(other => other.id === input.player) && Number.isInteger(input.index)
           && input.index >= 0 && input.index < room.config.categories.length, 'Respuesta desconocida.');
-        const edit = { value: clean(input.value), group: clean(input.group), reason: clean(input.reason, 160), valid: input.valid === true };
-        if (input.points != null) {
-          requireThat(Number.isInteger(input.points) && input.points >= 0 && input.points <= 100 && edit.reason, 'Indica de 0 a 100 puntos y justifica el cambio.');
-          edit.points = input.points;
-        }
-        if (edit.value && !edit.valid) requireThat(edit.reason, 'Indica el motivo de la invalidación.');
-        (round.edits[input.player] ??= {})[input.index] = edit;
+        (round.edits[input.player] ??= {})[input.index] = correctionData(input);
         break;
       }
       case 'publish': {
         requireThat(player.host && room.phase === 'review' && input.round === round.id, 'Los resultados ya se han publicado o la revisión no está disponible.', 409);
-        const rows = score(room.config, round);
-        if (room.config.correction === 'manual') {
-          requireThat(!rows.some(row => row.cells.some(cell => cell.pending)), 'Valida las respuestas pendientes antes de publicar.');
-        }
-        for (const row of rows) for (const cell of row.cells) cell.pending = false;
-        room.results.push({ id: round.id, number: round.number, letter: round.letter, categories: room.config.categories, rows });
+        room.results.push(publishedRound(room.config, round));
         room.phase = room.results.length >= room.config.rounds ? 'finished' : 'results';
+        break;
+      }
+      case 'revise-result': {
+        requireThat(player.host, 'Solo el anfitrión puede corregir resultados.', 403);
+        const position = room.results.findIndex(result => result.id === input.round);
+        const result = room.results[position];
+        requireThat(result && input.revision === (result.revision || 0), 'Los resultados han cambiado. Vuelve a abrir la corrección.', 409);
+        room.results[position] = reviseResult(room.config, result, input.player, input.index, input);
         break;
       }
       case 'next':

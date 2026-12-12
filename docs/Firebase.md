@@ -11,7 +11,7 @@ Configuración del proyecto dedicado `orbe-stop`, con Realtime Database en Bélg
 
 ## Qué protege el código
 
-Las reglas de la versión 0.2.3 añaden el turno individual en diferido y el registro de entregas. Reemplaza el contenido de **Realtime Database → Reglas** con el [JSON completo actualizado](../database.rules.json) y pulsa **Publicar**. A continuación, recarga la web y usa el APK actualizado. Las rondas diferidas abiertas con la versión anterior conservan su plazo original. Hasta que se publiquen las reglas nuevas, una ronda diferida seguirá usando el formato anterior.
+Las reglas 0.2.8 incluyen los permisos de turnos individuales en diferido y del registro de entregas. También permiten rectificar resultados publicados sin crear otra entrada para la misma ronda.
 
 | Ruta | Permiso |
 | --- | --- |
@@ -19,10 +19,12 @@ Las reglas de la versión 0.2.3 añaden el turno individual en diferido y el reg
 | `members` | El alta exige conocer un código aleatorio de 128 bits. Cada participante solo puede crear o actualizar su propia ficha dentro de las condiciones de la sala. El alta en directo se cierra al comenzar la primera ronda. |
 | `rounds` y `stops` | El anfitrión abre las rondas. Firebase compara el plazo con su reloj. STOP anticipado exige que el participante entregue y complete todas las categorías en la misma escritura. |
 | `inputs` | Cada jugador ve sus propias respuestas. El anfitrión ve todas solo después del cierre. Una entrega final, un STOP o el vencimiento impiden cambios. |
-| `results` | Solo el anfitrión puede publicar un resultado, una sola vez por ronda y tras el cierre. Los miembros autorizados pueden leerlo. |
+| `results` | Solo el anfitrión publica tras el cierre y puede rectificar una ronda publicada. Cada rectificación avanza una revisión y conserva la fecha original. Los miembros autorizados pueden leer el resultado. |
 | `leagues` | Los miembros con la invitación ven la liga. Su propietario enlaza resultados publicados de las partidas de esa liga. La clasificación suma esas rondas por UID. |
 
 El código de invitación concede el acceso a la sala o liga. El propietario del código puede compartirlo y cualquier usuario que lo reciba puede unirse mientras la sala acepte altas. En modo con plazo se admiten altas mientras la sala siga activa. El anfitrión conserva la autoridad sobre la corrección y las puntuaciones. Un campeonato usa clasificación por puntos. El formato de eliminatorias queda pendiente.
+
+Publica las reglas 0.2.8 para habilitar la puntuación estratégica, la penalización STOP en las nuevas salas y la rectificación de resultados por Internet. Las salas ya creadas mantienen la puntuación con la que empezaron.
 
 En una ronda diferida nueva, el anfitrión configura un plazo general y el tiempo por jugador. Al pulsar **Comenzar mi turno**, Firebase registra el inicio y permite ver la letra. Solo admite el inicio si queda tiempo para jugar el turno entero. **Entregar** cierra las respuestas de ese jugador. Al agotar el turno se conserva el último borrador que llegó a Firebase. El anfitrión puede pulsar **Cerrar y revisar las respuestas** cuando todos los inscritos han entregado o agotado su turno. Si quedan personas pendientes, la revisión se abre al llegar el plazo general. La lista **Entregas** y el aviso sonoro funcionan en la sala abierta en pantalla.
 

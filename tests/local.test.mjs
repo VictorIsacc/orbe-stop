@@ -65,6 +65,46 @@ test('genera una matriz QR que admite enlaces locales e ignora textos demasiado 
   assert.equal(matrix('a'.repeat(107)), null);
 });
 
+test('rectificar una ronda estratégica cambia la penalización sin alterar el turno actual', async t => {
+  let now = 100000;
+  const server = await boot({ clock: () => now, choose: () => 0 });
+  t.after(server.close);
+  const { state, token } = await requester(server)('create', { name: 'Víctor',
+    config: { scoring: 'strategic', categories: ['Ciudad', 'Animal'], letters: 'GP', rounds: 2 } });
+  const host = requester(server, state.code, token);
+  const players = await Promise.all(['Ana', 'Pablo'].map(name => requester(server, state.code)('join', { name })));
+  const [ana, pablo] = players.map(player => requester(server, state.code, player.token));
+  await Promise.all([ana('ready', { ready: true }), pablo('ready', { ready: true })]);
+  const first = (await host('start')).state.round;
+  now = first.starts;
+  await ana('submit', { round: first.id, revision: 1, values: ['Granada', 'Gato'] });
+  await pablo('submit', { round: first.id, revision: 1, values: ['Guadix', 'Gorila'] });
+  const stopped = await host('stop', { round: first.id, revision: 1, values: ['Granada', 'Perro'] });
+  assert.equal(stopped.state.round.stoppedBy, state.me.id);
+  assert.deepEqual(stopped.state.review.map(row => row.total), [0, 30, 30]);
+  await host('publish', { round: first.id });
+  const second = (await host('next')).state.round;
+  now = second.starts;
+  await host('draft', { round: second.id, revision: 1, values: ['Pamplona', ''] });
+  const edit = { round: first.id, revision: 0, player: state.me.id, index: 1, value: 'Perro', valid: true };
+  await ana('revise-result', edit, 403);
+  const revised = (await host('revise-result', edit)).state;
+  assert.equal(revised.phase, 'round');
+  assert.equal(revised.round.id, second.id);
+  assert.equal(revised.round.deadline, second.deadline);
+  assert.deepEqual(revised.own.values, ['Pamplona', '']);
+  assert.deepEqual(revised.results[0].rows.map(row => row.total), [15, 15, 30]);
+  await host('revise-result', edit, 409);
+  const guest = (await ana('state')).state;
+  assert.equal(guest.results.length, 1);
+  assert.equal(guest.results[0].revision, 1);
+  assert.deepEqual(guest.ranking.map(row => row.total), [30, 15, 15]);
+  assert.equal(guest.results[0].rows[0].cells[1].original, 'Perro');
+  now = second.deadline;
+  const finished = await host('publish', { round: second.id });
+  assert.equal(finished.state.results[1].rows[0].total, 30);
+});
+
 test('partida local con tres clientes, reconexión, STOP, caducidad y puntuación acumulada', async t => {
   let now = 100000;
   const server = await boot({ clock: () => now, choose: () => 0 });

@@ -181,7 +181,9 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 String url = request.getUrl().toString();
                 if (url.equals(ENGINE + "/public/rooms.js")) return response("rooms.js", assets.get("rooms.js"));
-                if (url.equals(ENGINE + "/public/game.js")) return response("game.js", assets.get("game.js"));
+                if (url.equals(ENGINE + "/public/game.js") || url.equals(ENGINE + "/public/game.js?v=0.2.8")) {
+                    return response("game.js", assets.get("game.js"));
+                }
                 String file;
                 if (url.equals(ENGINE_PAGE)) file = "engine/index.html";
                 else if (url.equals(ENGINE + "/android/engine/engine.js")) file = "engine/engine.js";
@@ -329,10 +331,11 @@ public final class MainActivity extends Activity {
 
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
-                if (request.isForMainFrame() && request.hasGesture() && "https".equals(url.getScheme())
-                        && "wa.me".equals(url.getEncodedAuthority()) && "/".equals(url.getPath())) {
+                boolean whatsapp = "wa.me".equals(url.getEncodedAuthority()) && "/".equals(url.getPath());
+                boolean lookup = "www.google.com".equals(url.getEncodedAuthority()) && "/search".equals(url.getPath());
+                if (request.isForMainFrame() && request.hasGesture() && "https".equals(url.getScheme()) && (whatsapp || lookup)) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, url)); }
-                    catch (ActivityNotFoundException error) { message("No hay una aplicación para abrir WhatsApp."); }
+                    catch (ActivityNotFoundException error) { message("No hay una aplicación para abrir el enlace."); }
                     return true;
                 }
                 return !allowedOrigin(request.getUrl());

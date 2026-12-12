@@ -42,19 +42,20 @@ test('REST crea una sala, reutiliza identidad y envía STOP con la entrega en un
       const url = new URL(target);
       requests.push({ url, options });
       if (url.pathname.endsWith('accounts:signUp')) return Response.json({ localId: 'jugador', idToken: 'token', refreshToken: 'refresh', expiresIn: '3600' });
+      if (url.pathname.endsWith('/resultReview.json')) return Response.json(null);
       return new Response(null, { status: 204 });
     } });
   const code = await cloud.createRoom({ name: 'Víctor', title: 'STOP', categories: ['Ciudad'] });
-  const creation = JSON.parse(requests[1].options.body);
+  const creation = JSON.parse(requests[2].options.body);
   assert.deepEqual(creation['members/jugador'], { name: 'Víctor', joinedAt: { '.sv': 'timestamp' }, ready: true });
-  assert.equal(requests[1].url.searchParams.get('auth'), 'token');
+  assert.equal(requests[2].url.searchParams.get('auth'), 'token');
   assert.equal(code.length, 32);
   const state = { code, uid: 'jugador', current: '01', meta: creation.meta, own: { revision: 3 } };
   await assert.rejects(cloud.submit(state, [' '], { stop: true }), /Completa/);
   await cloud.submit(state, ['Granada'], { stop: true });
-  assert.equal(requests.length, 3);
-  assert.equal(requests[2].options.method, 'PATCH');
-  assert.deepEqual(JSON.parse(requests[2].options.body), {
+  assert.equal(requests.length, 4);
+  assert.equal(requests[3].options.method, 'PATCH');
+  assert.deepEqual(JSON.parse(requests[3].options.body), {
     'inputs/01/jugador': { values: ['Granada'], final: true, revision: 4 }, 'stops/01': 'jugador'
   });
 });
@@ -86,4 +87,38 @@ test('avisa de rondas en directo al recibir eventos de Firebase, incluso dividid
   let notifications = 0;
   await cloud.watchRounds(code, () => { notifications++; }, controller.signal);
   assert.equal(notifications, 2);
+});
+
+test('solo el anfitrión rectifica en la ruta de la ronda publicada y rechaza una versión anterior', async () => {
+  const code = 'a'.repeat(32);
+  const time = Date.now();
+  const changes = [];
+  let revision = 0;
+  const cloud = createCloud({
+    config: { apiKey: 'fixture', projectId: 'demo-test', databaseURL: 'https://db.example.test' },
+    storage: { getItem: () => JSON.stringify({ uid: 'host', token: 'test-token', expires: time + 120000 }) },
+    http: async (target, options) => {
+      if (target.pathname.endsWith('/resultReview.json')) return Response.json(null);
+      assert.equal(target.pathname, '/stopV1/rooms/' + code + '/results/01.json');
+      if (options.method !== 'PATCH') return Response.json({ revision });
+      const body = JSON.parse(options.body);
+      if (body.revision !== revision + 1) return Response.json({ error: 'Permission denied' }, { status: 403 });
+      changes.push(body);
+      revision = body.revision;
+      return new Response(null, { status: 204 });
+    }
+  });
+  const meta = { host: 'host', categories: ['Ciudad'], unique: 10, duplicate: 5, invalid: 0 };
+  const state = { code, uid: 'host', current: '02', meta };
+  const result = { id: '01', number: 1, revision: 0, letter: 'G', categories: meta.categories, rows: [
+    { id: 'host', name: 'Anfitrión', cells: [{ original: 'Granada', value: 'Granada', valid: true }] }
+  ] };
+  const edit = { value: 'Granada', valid: false, reason: 'Prueba' };
+  await assert.rejects(cloud.revise({ ...state, uid: 'guest' }, result, 'host', 0, edit), /Solo el anfitrión/);
+  await cloud.revise(state, result, 'host', 0, edit);
+  const updated = JSON.parse(changes[0].payload);
+  assert.equal(updated.id, '01');
+  assert.equal(updated.rows[0].cells[0].original, 'Granada');
+  assert.equal(updated.rows[0].total, 0);
+  await assert.rejects(cloud.revise(state, result, 'host', 0, edit), /Los resultados han cambiado/);
 });

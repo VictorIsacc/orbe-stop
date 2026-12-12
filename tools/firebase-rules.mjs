@@ -43,6 +43,7 @@ const scorePrefs = { unique: integer(0, 100), duplicate: integer(0, 100), invali
 
 export const rules = { rules: { '.read': false, '.write': false, stopV1: {
   timedRounds: { '.read': authenticated },
+  resultReview: { '.read': authenticated },
   rooms: { '$room': {
     meta: {
       '.read': member,
@@ -53,7 +54,8 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
         expiresAt: 'newData.isNumber() && newData.val() > now && newData.val() <= now + 2678400000',
         league: "newData.isString() && (newData.val() == '' || (newData.val().matches(/^[a-f0-9]{32}$/) && " + ns + ".child('leagues').child(newData.val()).child('meta/owner').val() == auth.uid))",
         early: "newData.isBoolean() && (newData.val() == false || newData.parent().child('mode').val() == 'live')",
-        correction: oneOf('assisted','manual'), soleValidBonus: 'newData.isBoolean()', ...scorePrefs
+        correction: oneOf('assisted','manual'), soleValidBonus: 'newData.isBoolean()',
+        scoring: oneOf('classic','strategic'), stopPenalty: 'newData.isBoolean()', ...scorePrefs
       }), categories
     },
     members: {
@@ -138,9 +140,14 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
     results: {
       '.read': readableScores,
       '$round': {
-        '.write': roomHost + ' && !data.exists() && newData.exists() && (' + closed + ' || ' + earlyReview + '.exists())',
+        '.write': roomHost + ' && ' + roundId + ' && newData.exists() && ((!data.exists() && (' + closed + ' || ' + earlyReview
+          + ".exists())) || (data.exists() && newData.child('revision').isNumber()))",
         '.validate': required(['payload','publishedAt']),
-        ...validate({ payload: str(180000, 2), publishedAt: timestamp })
+        ...validate({ payload: str(180000, 2),
+          publishedAt: '((!data.exists() && ' + timestamp + ') || (data.exists() && newData.val() == data.val()))',
+          revision: integer(0, 1000000) + " && ((!data.parent().exists() && newData.val() == 0) || "
+            + "(data.parent().exists() && newData.val() == (!data.exists() ? 1 : data.val() + 1)))"
+        })
       }
     }
   } },

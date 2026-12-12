@@ -1,9 +1,9 @@
-import { alphabet, categories, defaults, displayLetter, rouletteLetter } from './game.js?v=0.2.7';
-import { read, transport, write } from './transport.js';
+import { alphabet, categories, defaults, displayLetter, rouletteLetter } from './game.js?v=0.2.8';
+import { read, transport, write } from './transport.js?v=0.2.8';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
-import { onlineInterface } from './online-ui.js?v=0.2.7';
-import { whatsappURL } from './cloud.js';
+import { onlineInterface } from './online-ui.js?v=0.2.8';
+import { whatsappURL } from './cloud.js?v=0.2.8';
 import { playCountdown, playDelivery } from './sounds.js';
 
 const $ = id => document.getElementById(id);
@@ -21,7 +21,7 @@ const sessionKey = practiceEntry ? 'session-practice' : 'session';
 let mode = 'local', client = transport(mode), urls = [];
 let session, state, screen, rendered, revision = 0, offset = 0;
 let sending = false, polling = false, online = true, timer, toast, sound;
-let warningClock, warningSecond, deliverySoundUntil = 0, previewSoundUntil = 0;
+let warningClock, warningSecond, deliverySoundUntil = 0, previewSoundUntil = 0, stopVoice;
 let memoryDraft;
 function el(tag, props = {}, ...items) {
   const node = document.createElement(tag);
@@ -64,6 +64,25 @@ function deliveryNotice(names) {
   notice(names.join(', ') + (names.length === 1 ? ' ha entregado sus respuestas.' : ' han entregado sus respuestas.'), 'Respuestas recibidas');
   if (!prefs.sound || sound?.state !== 'running' || sound.currentTime < deliverySoundUntil) return;
   deliverySoundUntil = playDelivery(sound);
+}
+function stopAnnouncement(name) {
+  const signal = el('dialog', { className: 'stop-overlay', oncancel: event => event.preventDefault() },
+    el('div', { role: 'status' }, el('p', { className: 'stop-caption' }, 'STOP by Orbe Technology'),
+      el('strong', { className: 'stop-octagon', 'aria-hidden': 'true' }, el('span', {}, 'STOP')),
+      el('h2', {}, '¡Ronda finalizada!'), text(name + ' ha pulsado STOP'),
+      el('p', { className: 'stop-caption' }, 'Preparando la corrección…')));
+  document.body.append(signal);
+  signal.showModal();
+  setTimeout(() => signal.remove(), 3000);
+  if (prefs.sound && sound?.state === 'running') {
+    void stopVoice?.then(buffer => {
+      if (!buffer || !prefs.sound || !signal.isConnected || sound.state !== 'running') return;
+      const source = sound.createBufferSource();
+      source.buffer = buffer;
+      source.connect(sound.destination);
+      source.start();
+    });
+  }
 }
 function answerKey(event) {
   if (event.key !== 'Enter' || event.isComposing) return;
@@ -120,7 +139,7 @@ function menu() {
     card('Practicar en solitario', 'Juega a tu ritmo y revisa tus respuestas.', () => createForm('solo'))),
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
-    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.7', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
+    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.8', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
   page('Instrucciones del juego', '', panel(el('ol', {}, [
@@ -160,6 +179,7 @@ function createForm(selected) {
   const soleValidBonus = check(favorite.soleValidBonus);
   const repeat = check(favorite.repeat), early = check(favorite.early), hostPlays = check(favorite.hostPlays);
   const correction = select([['assisted','Semiautomática'], ['manual','Manual']], favorite.correction);
+  const scoring = select([['classic','Clásica'], ['strategic','Estratégica']], favorite.scoring || 'classic');
   const list = el('div');
   const available = select(categories.map(name => [name, name]), categories[0]);
   function draw() {
@@ -184,7 +204,7 @@ function createForm(selected) {
       letters: [...letters.value.toUpperCase()].filter(letter => alphabet.includes(letter) && !excluded.value.toUpperCase().includes(letter)).join(''),
       unique: +unique.value, duplicate: +duplicate.value, invalid: +invalid.value, soleValidBonus: soleValidBonus.checked,
       repeat: repeat.checked, early: early.checked, hostPlays: selected === 'solo' || hostPlays.checked, correction: correction.value,
-      categories: names.map(name => name.trim()).filter(Boolean) };
+      scoring: scoring.value, categories: names.map(name => name.trim()).filter(Boolean) };
   }
   draw();
   const submit = el('button', { type: 'submit' }, selected === 'solo' ? 'Empezar práctica' : 'Crear sala');
@@ -200,9 +220,10 @@ function createForm(selected) {
     finally { submit.disabled = false; }
   } }, fields(field('Tu nombre', alias), field('Nombre de la partida', title), selected !== 'solo' && field('Máximo de jugadores', max),
     field('Rondas', rounds), field('Segundos por ronda', seconds), field('Letras permitidas', letters), field('Letras excluidas', excluded),
-    field('Corrección', correction), field('Puntos por única', unique), field('Puntos por repetida', duplicate), field('Puntos por vacía o incorrecta', invalid)),
+    field('Corrección', correction), field('Puntuación', scoring), field('Puntos por única (clásica)', unique),
+    field('Puntos por repetida (clásica)', duplicate), field('Puntos por vacía o incorrecta (clásica)', invalid)),
   el('div', { className: 'checks' }, field('Permitir letras repetidas', repeat), field('STOP anticipado', early),
-    selected !== 'solo' && field('Extra si solo hay una respuesta válida', soleValidBonus),
+    selected !== 'solo' && field('Extra si solo hay una respuesta válida (clásica)', soleValidBonus),
     selected !== 'solo' && field('El anfitrión también juega', hostPlays)), el('h2', {}, 'Categorías'), list,
   fields(field('Categorías disponibles', available)), bar(button('Añadir categoría', () => { if (!names.includes(available.value)) add(available.value); }, true),
     button('Crear categoría', () => add(''), true),
@@ -226,6 +247,9 @@ function adopt(next, started) {
   if (next.me.host && state?.code === next.code && state.round?.id === next.round?.id && next.round) {
     const arrivals = (next.delivered || []).filter(id => id !== next.me.id && !state.delivered?.includes(id));
     deliveryNotice(arrivals.map(id => next.members.find(player => player.id === id)?.name || 'Un jugador'));
+  }
+  if (state?.code === next.code && next.round?.stoppedBy && next.round.id === state.round?.id && !state.round.stoppedBy) {
+    stopAnnouncement(next.members.find(player => player.id === next.round.stoppedBy)?.name || 'Un jugador');
   }
   state = next; online = true;
   if (state.own) revision = Math.max(revision, state.own.revision);
@@ -294,9 +318,12 @@ function showRoom() {
 }
 function renderRoom(force = false) {
   if (!state) return;
-  const key = [state.code, state.phase, state.round?.id, JSON.stringify(state.review)].join('|');
+  const showingResults = state.phase === 'results' || state.phase === 'finished';
+  const versions = state.results.map(result => result.revision || 0).join(',');
+  const key = [state.code, state.phase, state.round?.id, JSON.stringify(state.review), showingResults ? versions : ''].join('|');
   if (!force && rendered === key) {
     if (state.phase === 'round') updateClock();
+    syncLocalRounds();
     if (state.phase === 'lobby') {
       $('members')?.replaceWith(memberList());
       const member = state.members.find(player => player.id === state.me.id);
@@ -309,6 +336,7 @@ function renderRoom(force = false) {
   if (state.phase === 'round') roundView();
   if (state.phase === 'review') reviewView();
   if (state.phase === 'results' || state.phase === 'finished') resultsView();
+  syncLocalRounds();
 }
 function memberList() {
   return el('ul', { id: 'members' }, state.members.map(player => el('li', {}, player.name,
@@ -383,13 +411,15 @@ function roundView() {
   main.replaceChildren(el('section', { className: 'gamebar' }, el('div', { className: 'letter', id: 'letter', 'aria-label': 'Letra de la ronda' }),
     el('div', {}, el('strong', { id: 'round-status' }), el('progress', { id: 'progress', max: state.config.seconds, value: 0, 'aria-label': 'Tiempo restante' })),
     el('strong', { id: 'time', className: 'time' })), answersBox,
-    ...(state.me.host && !state.solo ? [panel(el('p', { id: 'lan-deliveries' }))] : []));
+    ...(state.me.host && !state.solo ? [panel(el('p', { id: 'lan-deliveries' }))] : []), el('div', { id: 'lan-prior-rounds' }));
   updateClock();
 }
 async function activateSound() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) return;
   sound ??= new Audio();
+  stopVoice ??= fetch('./assets/stop.wav').then(response => response.ok ? response.arrayBuffer() : null)
+    .then(bytes => bytes && sound.decodeAudioData(bytes)).catch(() => null);
   if (sound.state !== 'running') await sound.resume();
 }
 function unlockSound() {
@@ -420,7 +450,9 @@ function updateClock() {
   const letterHint = intro <= 3000 && letterName !== state.round.letter ? ' · ' + letterName : '';
   $('round-status').textContent = (intro ? (intro > 3000 ? 'Sorteando la letra' : 'Preparados') : 'Ronda ' + state.round.number) + letterHint;
   $('progress').value = intro ? state.config.seconds : remain / 1000;
-  for (const control of document.querySelectorAll('#answers input, #submit, #stop')) control.disabled = !canWrite();
+  const writing = canWrite();
+  for (const control of document.querySelectorAll('#answers input, #submit')) control.disabled = !writing;
+  if ($('stop')) $('stop').disabled = !writing || currentValues().some(value => !value.trim());
   const status = $('draft-status');
   if (status) {
     const line = !online ? 'Sin conexión. El borrador local se enviará al reconectar si sigue abierta la ronda.'
@@ -435,7 +467,15 @@ function table(headers, rows) {
   return el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {},
     headers.map(name => el('th', { scope: 'col' }, name)))), el('tbody', {}, rows)));
 }
-function answersTable(rows, reviewing, categoryNames) {
+const pointsLabel = points => points.toLocaleString('es-ES', { maximumFractionDigits: 2 }) + ' puntos';
+function lookupLink(value, category) {
+  if (!value) return null;
+  const url = new URL('https://www.google.com/search');
+  url.searchParams.set('q', value + ' ' + category);
+  return el('a', { className: 'answer-lookup', href: url.href, target: android ? '_self' : '_blank',
+    rel: 'noopener noreferrer', 'aria-label': 'Buscar en Google: ' + value + ' · ' + category }, '🔍');
+}
+function answersTable(rows, reviewing, categoryNames, onEdit) {
   return table(['Jugador', ...categoryNames, 'Total'], rows.map(row => el('tr', {},
     el('th', { scope: 'row' }, row.name), row.cells.map((cell, index) => {
       let hint = '';
@@ -444,27 +484,70 @@ function answersTable(rows, reviewing, categoryNames) {
         else if (rows.some(other => other.id !== row.id && other.cells[index].value && similar(cell.value, other.cells[index].value))) hint = 'Hay una respuesta parecida';
       }
       const code = cell.pending ? 'pending' : cell.status;
-      return el('td', {}, reviewing ? button(cell.value || '—', () => editCell(row, cell, index), true) : el('div', {}, cell.value || '—'),
-        el('span', { className: 'status ' + code }, statuses[code]), el('small', {}, cell.points + ' puntos'),
+      return el('td', {}, el('div', { className: 'answer-actions' },
+        reviewing ? button(cell.value || '—', () => editCell(row, index), true) : el('span', {}, cell.value || '—'),
+        lookupLink(cell.value || cell.original, categoryNames[index]),
+        onEdit && button('Rectificar', () => onEdit(row, index), true, { 'aria-label': 'Rectificar ' + categoryNames[index] + ' de ' + row.name })),
+        el('span', { className: 'status ' + code }, statuses[code]), el('small', {}, pointsLabel(cell.points)),
+        cell.bonus && el('small', {}, '+' + pointsLabel(cell.bonus) + ' por ser la única válida'),
         cell.reason && el('small', {}, cell.reason), hint && el('small', {}, hint));
-    }), el('td', {}, row.total))));
+    }), el('td', {}, row.total, row.penalized && el('small', {}, 'Penalización por STOP')))));
 }
-function editCell(row, cell, index) {
+function editAnswer({ row, index, categories: names, letter, strategic, save }) {
+  const cell = row.cells[index];
   const value = box(cell.value, { maxLength: 80 }), group = box(cell.group, { maxLength: 80 });
   const valid = check(cell.valid || !cell.value), points = box(cell.override ?? '', { type: 'number', min: 0, max: 100 });
   points.disabled = !valid.checked;
   valid.addEventListener('change', () => { points.disabled = !valid.checked; });
-  const reason = box(cell.reason, { maxLength: 160 }), round = state.round.id;
-  modal(state.config.categories[index] + ' · ' + row.name,
-    text('Letra ' + displayLetter(state.round.letter) + ' · Puntuación actual: ' + cell.points + ' puntos'),
+  const reason = box(cell.reason, { maxLength: 160 });
+  modal(names[index] + ' · ' + row.name,
+    text('Letra ' + displayLetter(letter) + ' · Puntuación actual: ' + pointsLabel(cell.points)),
+    cell.original && cell.original !== cell.value && text('Respuesta original: ' + cell.original),
+    lookupLink(cell.value || cell.original, names[index]),
     el('form', { onsubmit: async event => {
     event.preventDefault();
-    if (await command('edit', { round, player: row.id, index, value: value.value, group: group.value, valid: valid.checked,
-      points: !valid.checked || points.value === '' ? null : Number(points.value), reason: reason.value })) dialog.close();
+    try {
+      if (await save({ player: row.id, index, value: value.value, group: group.value, valid: valid.checked,
+        points: strategic || !valid.checked || points.value === '' ? null : Number(points.value), reason: reason.value })) dialog.close();
+    } catch (error) { notice(error.message); }
   } }, fields(field('Respuesta', value), field('Equivalencia', group), field('Válida', valid),
-    field('Puntuación manual', points), field('Motivo', reason)),
+    !strategic && field('Puntuación manual', points), field('Motivo', reason)),
   text('Una respuesta marcada como incorrecta vale 0 puntos. Introduce la misma equivalencia en las respuestas que deban contar como repetidas.'),
   bar(el('button', { type: 'submit' }, 'Guardar'), close())));
+}
+function editCell(row, index) {
+  const { id, letter } = state.round;
+  editAnswer({ row, index, letter, categories: state.config.categories, strategic: state.config.scoring === 'strategic',
+    save: input => command('edit', { ...input, round: id }) });
+}
+function reviseLocal(result, row, index) {
+  editAnswer({ row, index, letter: result.letter, categories: result.categories, strategic: state.config.scoring === 'strategic',
+    save: input => command('revise-result', { ...input, round: result.id, revision: result.revision || 0 }) });
+}
+const publishedTable = (result, rectify) => answersTable(result.rows, false, result.categories,
+  rectify && ((row, index) => rectify(result, row, index)));
+function syncPublished(target, results, rectify) {
+  if (!target || !results.length) return;
+  const signature = results.map(result => result.id + ':' + (result.revision || 0)).join('|') + Boolean(rectify);
+  if (target.dataset.signature === signature) return;
+  const current = target.querySelector('select')?.value || results.at(-1).id;
+  const expanded = target.querySelector('details')?.open || false;
+  const choice = select(results.map(result => [result.id, 'Ronda ' + result.number + ' · ' + displayLetter(result.letter)]), current);
+  const content = el('div');
+  const detail = el('details', { open: expanded }, el('summary', {}, 'Rondas anteriores'), field('Ronda', choice), content);
+  function showResult() {
+    const result = results.find(item => item.id === choice.value) || results.at(-1);
+    content.replaceChildren(publishedTable(result, rectify));
+  }
+  choice.addEventListener('change', showResult);
+  detail.addEventListener('toggle', () => { if (detail.open && !content.childElementCount) showResult(); });
+  if (expanded) showResult();
+  target.dataset.signature = signature;
+  target.replaceChildren(detail);
+}
+function syncLocalRounds() {
+  const results = ['results', 'finished'].includes(state.phase) ? state.results.slice(0, -1) : state.results;
+  syncPublished($('lan-prior-rounds'), results, state.me.host && reviseLocal);
 }
 function reviewView() {
   main.replaceChildren(el('h1', {}, state.me.host ? 'Revisar ronda ' + state.round.number : 'Ronda cerrada'),
@@ -472,7 +555,8 @@ function reviewView() {
     state.me.host ? panel(answersTable(state.review, true, state.config.categories),
       text(state.config.correction === 'manual' ? 'Abre las respuestas pendientes para validarlas.' : 'Pulsa una respuesta para corregirla o agruparla. Al publicar se aceptan las propuestas pendientes.'),
       button('Confirmar y publicar', () => command('publish', { round: state.round.id })))
-      : panel(text('El anfitrión está revisando las respuestas. La clasificación aparecerá cuando publique los resultados.')));
+      : panel(text('El anfitrión está revisando las respuestas. La clasificación aparecerá cuando publique los resultados.')),
+    el('div', { id: 'lan-prior-rounds' }));
 }
 function ranking(rows) {
   return table(['Posición', 'Jugador', 'Puntos'], rows.map(row => el('tr', {}, el('td', {}, row.place),
@@ -485,7 +569,9 @@ function record() {
 function persistResult() {
   if (state?.phase !== 'finished') return;
   const saved = read('history', []);
-  if (saved.find(item => item.code === state.code)?.results.length === state.results.length) return;
+  const previous = saved.find(item => item.code === state.code)?.results;
+  if (previous?.length === state.results.length && previous.every((result, index) =>
+    (result.revision || 0) === (state.results[index].revision || 0))) return;
   write('history', [record(), ...saved.filter(item => item.code !== state.code)].slice(0, 30));
 }
 function exportResult(item) {
@@ -543,6 +629,7 @@ function resultButtons(item) {
 }
 const onlineGame = onlineInterface({ el, button, panel, bar, fields, field, box, select, number, text, page: onlinePage,
   back, notice, copy, read, write, ranking, modal, dialog, resultButtons, answerKey, deliveryNotice, countdownWarning,
+  lookupLink, editAnswer, publishedTable, syncPublished, stopAnnouncement, pointsLabel,
   isOnlinePage: () => screen === 'online' });
 function openOnline() { onlineGame.menu(); }
 function resultsView() {
@@ -553,7 +640,8 @@ function resultsView() {
   main.replaceChildren(el('h1', {}, finished ? 'Clasificación final' : 'Resultados de la ronda ' + result.number),
     self && text(self.total + ' puntos en la ronda · ' + place.total + ' acumulados · Puesto ' + place.place),
     ...(podium ? [podium] : []), panel(el('h2', {}, 'Clasificación general'), ranking(state.ranking)),
-    panel(el('h2', {}, 'Respuestas · Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter)), answersTable(result.rows, false, result.categories)),
+    panel(el('h2', {}, 'Respuestas · Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter)), publishedTable(result, state.me.host && reviseLocal)),
+    el('div', { id: 'lan-prior-rounds' }),
     resultButtons(item),
     bar(state.me.host && (!finished || state.canTiebreak) && button(finished ? 'Jugar desempate' : 'Siguiente ronda', () => command('next')),
       button('Exportar JSON', () => exportResult(item), true), button('Compartir', () => share(item), true), back()));

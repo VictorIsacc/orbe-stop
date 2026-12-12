@@ -27,7 +27,7 @@ final class LocalServer implements AutoCloseable {
     static final String[] ASSETS = {
         "index.html", "style.css", "app.js", "game.js", "rooms.js", "transport.js", "qr.js",
         "words.js", "online-ui.js", "cloud.js", "firebase-config.js", "sounds.js", "manifest.webmanifest", "sw.js", "assets/logo.svg", "assets/icon-192.png",
-        "assets/icon-512.png", "assets/icon-maskable.png", "assets/apple-touch.png", "assets/share.png"
+        "assets/icon-512.png", "assets/icon-maskable.png", "assets/apple-touch.png", "assets/share.png", "assets/stop.wav"
     };
     private static final String JSON = "application/json; charset=utf-8";
     private final ServerSocket listener;
@@ -219,6 +219,7 @@ final class LocalServer implements AutoCloseable {
         if (name.endsWith(".html")) return "text/html; charset=utf-8";
         if (name.endsWith(".css")) return "text/css; charset=utf-8";
         if (name.endsWith(".png")) return "image/png";
+        if (name.endsWith(".wav")) return "audio/wav";
         if (name.endsWith(".svg")) return "image/svg+xml";
         return "application/manifest+json";
     }

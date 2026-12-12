@@ -35,6 +35,9 @@
 
 ## Decisiones para retomar
 
+- STOP 0.2.8 añade la lupa en el corrector y los resultados, puntuación clásica o estratégica, STOP disponible al completar todas las categorías, penalización total si quien lo pulsa falla una respuesta, y rectificación exclusiva del anfitrión con recálculo de la clasificación. El aviso reproduce «Quieto, Parao. que stop sa pulsao» con voz femenina es-ES a 1,3× y muestra una señal animada durante tres segundos. Hacen falta las reglas 0.2.8 para habilitar la nueva puntuación y la rectificación online. Las solicitudes de revisión no forman parte del alcance confirmado.
+- En el modo estratégico, cada categoría parte de 10 puntos por participante. Las repetidas válidas reciben 5 cada una y las únicas válidas se reparten lo restante por igual, hasta dos decimales. Si no hay únicas, el sobrante queda sin asignar. En las rondas cerradas por tiempo no se aplica penalización.
+
 - STOP 0.2.7 lleva el cartel octogonal con letras en movimiento al juego por Internet. En directo usa la cuenta atrás de la sala. En diferido, el sorteo al pulsar «Comenzar mi turno» ocurre antes de registrar el inicio, siempre que quede margen. El cartel pasa de rojo a dorado al fijar la letra, también en la partida local.
 
 - STOP 0.2.6 fuerza la actualización de los módulos del sonido al navegar con conexión y conserva esos recursos para jugar sin Internet. «Ajustes → Probar sonido» reproduce el aviso de cuatro notas y la cuenta atrás. En directo, terminar de escribir o entregar antes de tiempo mantiene el contador de la ronda común hasta el cierre.
