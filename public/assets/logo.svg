@@ -3,5 +3,6 @@
   <path fill="#c3342e" stroke="#fff1d4" stroke-width="12" d="M163 32h186l131 131v186L349 480H163L32 349V163z"/>
   <path fill="#fff1d4" d="M156 162h200v8H156z"/>
   <text x="256" y="291" fill="#fff8eb" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="122" textLength="359" lengthAdjust="spacingAndGlyphs">STOP</text>
-  <text x="256" y="345" fill="#ffe1a0" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="27">By Orbe Technology</text>
+  <text x="256" y="343" fill="#ffe1a0" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="24">Orbe Technology Company</text>
+  <text x="256" y="374" fill="#fff8eb" text-anchor="middle" font-family="Arial, sans-serif" font-style="italic" font-size="24">By Vigabar</text>
 </svg>

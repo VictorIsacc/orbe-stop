@@ -21,7 +21,8 @@ def shield():
                  fill="#c3342e", outline=CREAM, width=21)
     draw.rounded_rectangle((318, 321, 706, 334), 6, fill=CREAM)
     draw.text((512, 485), "STOP", font=font("arialbd.ttf", 240), fill="#fff8eb", anchor="mm")
-    draw.text((512, 664), "By Orbe Technology", font=font("arialbd.ttf", 53), fill=GOLD, anchor="mm")
+    draw.text((512, 664), "Orbe Technology Company", font=font("arialbd.ttf", 47), fill=GOLD, anchor="mm")
+    draw.text((512, 730), "By Vigabar", font=font("ariali.ttf", 47), fill=CREAM, anchor="mm")
     return image
 
 art = shield()
@@ -39,6 +40,6 @@ draw.rounded_rectangle((42, 42, 1158, 588), 34, outline="#4f5b62", width=3)
 icon = art.resize((374, 374), Image.Resampling.LANCZOS)
 image.paste(icon, (712, 128), icon)
 draw.text((114, 180), "STOP", font=font("arialbd.ttf", 144), fill="#fff8eb")
-draw.text((118, 347), "By Orbe Technology", font=font("arialbd.ttf", 40), fill=GOLD)
-draw.text((118, 415), "El juego de palabras", font=font("arial.ttf", 31), fill=CREAM)
+draw.text((118, 347), "Orbe Technology Company", font=font("arialbd.ttf", 38), fill=GOLD)
+draw.text((118, 404), "By Vigabar", font=font("ariali.ttf", 31), fill=CREAM)
 image.save(ASSETS / "share.png")

@@ -142,8 +142,15 @@ public final class MainActivity extends Activity {
         TextView name = label("STOP", 36);
         name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         brand.addView(name);
-        brand.addView(label("By Orbe Technology", 15));
-        identity.addView(brand);
+        TextView company = label("Orbe Technology Company", 15);
+        company.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        company.setPadding(dp(6), 0, dp(6), 0);
+        brand.addView(company);
+        TextView signature = label("By Vigabar", 13);
+        signature.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
+        signature.setTextColor(0xFFFFD782);
+        brand.addView(signature);
+        identity.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(identity, new LinearLayout.LayoutParams(-1, -2));
 
         homeAction(content, server != null && host ? "Volver a la sala de este móvil" : "Crear partida en este móvil",

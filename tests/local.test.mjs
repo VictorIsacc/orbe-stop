@@ -229,7 +229,7 @@ test('entrega toda la PWA desde localhost y limita el servidor a sus archivos y 
   t.after(close);
   const base = origin + '/orbe-stop/';
   const html = await (await fetch(base)).text();
-  assert.match(html, /STOP — By Orbe Technology/);
+  assert.match(html, /STOP — Orbe Technology Company · By Vigabar/);
   assert.doesNotMatch(html, /(?:src|href)=["']https?:/);
   const manifest = await (await fetch(base + 'manifest.webmanifest')).json();
   for (const published of [base, 'https://victorisacc.github.io/orbe-stop/']) {
