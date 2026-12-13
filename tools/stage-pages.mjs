@@ -12,6 +12,6 @@ await mkdir(downloads, { recursive: true });
 await cp(new URL('../releases/STOP-Android.apk', import.meta.url), new URL('STOP-Android.apk', downloads));
 const html = new URL('index.html', target);
 const source = await readFile(html, 'utf8');
-await writeFile(html, source.replace('content="./assets/share.png"', 'content="' + new URL('assets/share.png', base).href + '"'));
+await writeFile(html, source.replace(/content="(\.\/assets\/share\.png[^"]*)"/, (_, image) => 'content="' + new URL(image, base).href + '"'));
 await writeFile(new URL('.nojekyll', target), '');
 console.log('PWA preparada para ' + base.href);

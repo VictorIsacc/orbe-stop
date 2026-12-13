@@ -1,4 +1,4 @@
-import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js?v=0.2.11';
+import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js?v=0.2.13';
 import { alphabet, categories, correctionData, defaults, displayLetter, rouletteLetter, score } from './game.js?v=0.2.8';
 
 const personalDrawLength = 1400;

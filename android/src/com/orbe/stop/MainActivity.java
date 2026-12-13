@@ -146,9 +146,10 @@ public final class MainActivity extends Activity {
         company.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         company.setPadding(dp(6), 0, dp(6), 0);
         brand.addView(company);
-        TextView signature = label("By Vigabar", 13);
+        TextView signature = label("By Vigabar", 15);
         signature.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
-        signature.setTextColor(0xFFFFD782);
+        signature.setTextColor(0xFF99DFD0);
+        signature.setPadding(dp(6), dp(3), dp(6), 0);
         brand.addView(signature);
         identity.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(identity, new LinearLayout.LayoutParams(-1, -2));
@@ -380,7 +381,7 @@ public final class MainActivity extends Activity {
         if (joinAddress("http://" + parts[0] + LocalServer.PATH + "?sala=" + parts[1]) == null) {
             throw new IllegalArgumentException("Dirección de sala incorrecta");
         }
-        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, value);
+        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, value + "\nOrbe Technology Company · By Vigabar");
         for (String packageName : new String[] { "com.whatsapp", "com.whatsapp.w4b" }) {
             try {
                 startActivity(new Intent(share).setPackage(packageName));

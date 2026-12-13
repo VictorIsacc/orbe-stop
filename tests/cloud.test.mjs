@@ -26,7 +26,7 @@ test('el enlace de WhatsApp abre la PWA incluso cuando se comparte desde el APK 
   assert.equal(inviteCode('https://example.test/orbe-stop/?liga=' + code, 'liga'), code);
   assert.match(inviteMessage(code, 'liga', 'https://example.test/orbe-stop/'), /^¿Te unes a mi liga de STOP\?/);
   const fromApk = inviteMessage(code, 'en-linea', 'http://127.0.0.1:8787/orbe-stop/?online=1');
-  assert.equal(fromApk, '¿Jugamos a STOP?\nhttps://victorisacc.github.io/orbe-stop/?en-linea=' + code);
+  assert.equal(fromApk, '¿Jugamos a STOP?\nhttps://victorisacc.github.io/orbe-stop/?en-linea=' + code + '\nOrbe Technology Company · By Vigabar');
   const leagueFromApk = inviteMessage(code, 'liga', 'http://localhost:8787/orbe-stop/');
   assert.equal(inviteCode(leagueFromApk.split('\n')[1], 'liga'), code);
   assert.equal(new URL(whatsappURL(invite)).searchParams.get('text'), invite);

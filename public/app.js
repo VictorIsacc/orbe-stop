@@ -2,8 +2,8 @@ import { alphabet, categories, defaults, displayLetter, rouletteLetter } from '.
 import { read, transport, write } from './transport.js?v=0.2.11';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
-import { onlineInterface } from './online-ui.js?v=0.2.11';
-import { whatsappURL } from './cloud.js?v=0.2.11';
+import { onlineInterface } from './online-ui.js?v=0.2.13';
+import { invitationCredit, whatsappURL } from './cloud.js?v=0.2.13';
 import { playCountdown, playDelivery } from './sounds.js';
 import { localInvitationTarget, localShareLink } from './lan-invite.js';
 
@@ -149,7 +149,7 @@ function menu() {
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
     !android && button('Descargar APK para Android', downloadAndroid),
-    button('Información de la aplicación', () => page('STOP', company, panel(el('p', {}, el('em', {}, signature)), text('Versión 0.2.12'),
+    button('Información de la aplicación', () => page('STOP', company, panel(el('p', {}, el('em', {}, signature)), text('Versión 0.2.13'),
       text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
@@ -417,7 +417,7 @@ function lobby() {
         ? button('Compartir por WhatsApp', () => {
           if (prompt('orbe-stop:share-local', share) !== 'ok') notice('No se pudo abrir WhatsApp. Puedes copiar el enlace local o usar el QR.');
         })
-        : el('a', { href: whatsappURL(share), target: '_blank', rel: 'noopener noreferrer' }, 'Compartir por WhatsApp')),
+        : el('a', { href: whatsappURL(share + '\n' + invitationCredit), target: '_blank', rel: 'noopener noreferrer' }, 'Compartir por WhatsApp')),
       button('Copiar enlace', () => copy(url.href), true)), drawQr(url.href)];
   });
   const control = state.me.host ? button('Empezar partida', () => command('start')) :

@@ -38,6 +38,8 @@ export function inviteCode(value, type = 'en-linea') {
     return roomId(code) ? code : '';
   } catch { return ''; }
 }
+export const invitationCredit = 'Orbe Technology Company · By Vigabar';
+
 export function inviteMessage(code, type = 'en-linea', webAddress = globalThis.location?.href) {
   let url = new URL(publicStopPage);
   if (webAddress) {
@@ -49,7 +51,7 @@ export function inviteMessage(code, type = 'en-linea', webAddress = globalThis.l
   url.search = ''; url.hash = '';
   url.searchParams.set(type, code);
   const greeting = type === 'liga' ? '¿Te unes a mi liga de STOP?' : '¿Jugamos a STOP?';
-  return greeting + '\n' + url.href;
+  return [greeting, url.href, invitationCredit].join('\n');
 }
 export function whatsappURL(message) {
   return 'https://wa.me/?text=' + encodeURIComponent(message);

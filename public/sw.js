@@ -1,9 +1,9 @@
 const prefix = 'orbe-stop:' + new URL(self.registration.scope).pathname + ':';
-const cacheName = prefix + 'v19';
-const shell = ['./', './style.css?v=0.2.12', './app.js?v=0.2.12', './game.js?v=0.2.8', './game.js', './rooms.js?v=0.2.11', './transport.js?v=0.2.11', './qr.js', './words.js', './lan-invite.js',
-  './online-ui.js?v=0.2.11', './cloud.js?v=0.2.11', './firebase-config.js', './sounds.js', './assets/stop.wav?v=4',
+const cacheName = prefix + 'v20';
+const shell = ['./', './style.css?v=0.2.13', './app.js?v=0.2.13', './game.js?v=0.2.8', './game.js', './rooms.js?v=0.2.11', './transport.js?v=0.2.11', './qr.js', './words.js', './lan-invite.js',
+  './online-ui.js?v=0.2.13', './cloud.js?v=0.2.13', './firebase-config.js', './sounds.js', './assets/stop.wav?v=4',
   './manifest.webmanifest', './assets/logo.svg', './assets/icon-192.png', './assets/icon-512.png',
-  './assets/icon-maskable.png', './assets/apple-touch.png', './assets/share.png'];
+  './assets/icon-maskable.png', './assets/apple-touch.png', './assets/share.png?v=0.2.13'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName)

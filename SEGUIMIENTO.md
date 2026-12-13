@@ -35,6 +35,8 @@
 
 ## Decisiones para retomar
 
+- STOP 0.2.13 añade la firma verde agua a la cabecera web y al inicio de Android. Las invitaciones nuevas incluyen la firma en el texto y en la vista previa pública. El APK distribuido continúa en 0.2.12 hasta recompilar y firmar en el PC que conserva la clave.
+
 - STOP 0.2.12 incorpora «Orbe Technology Company» y la firma «By Vigabar» en los inicios de la PWA y Android, los iconos y las imágenes para compartir. Usa las reglas de Firebase 0.2.11, publicadas y verificadas en la consola.
 - STOP 0.2.11 amplía las instrucciones integradas en la PWA e incorpora solicitudes de revisión de invitados, incluidas las respuestas del anfitrión. Aceptar guarda la rectificación, recalcula la ronda y actualiza la clasificación. Las solicitudes pendientes bloquean la apertura de otra ronda y permiten terminar la que ya está en marcha. El modo por Internet requiere publicar las reglas 0.2.11.
 - La lupa busca la grafía de la casilla entre comillas, junto a su categoría. Se verificaron la consulta de «Granadda» y la revisión de una respuesta del anfitrión desde dos pestañas con sesiones separadas. Pasaron 24 pruebas de Node.js y la partida de comprobación en Firebase Emulator, con bloqueo de apertura, rechazo, rectificación atómica y sincronización de la liga. Se verificó la firma del APK. Pendiente probar el instalador en un móvil y publicar las reglas en Firebase de producción.
