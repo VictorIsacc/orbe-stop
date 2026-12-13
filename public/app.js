@@ -1,9 +1,9 @@
 import { alphabet, categories, defaults, displayLetter, rouletteLetter } from './game.js?v=0.2.8';
-import { read, transport, write } from './transport.js?v=0.2.10';
+import { read, transport, write } from './transport.js?v=0.2.11';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
-import { onlineInterface } from './online-ui.js?v=0.2.10';
-import { whatsappURL } from './cloud.js?v=0.2.10';
+import { onlineInterface } from './online-ui.js?v=0.2.11';
+import { whatsappURL } from './cloud.js?v=0.2.11';
 import { playCountdown, playDelivery } from './sounds.js';
 import { localInvitationTarget, localShareLink } from './lan-invite.js';
 
@@ -102,7 +102,7 @@ function applyPrefs() {
   write('prefs', prefs);
 }
 function modal(title, ...items) {
-  dialog.replaceChildren(el('h2', {}, title), ...items);
+  dialog.replaceChildren(el('h2', {}, title), ...items.filter(item => item !== false && item != null));
   if (!dialog.open) dialog.showModal();
 }
 const close = () => button('Cerrar', () => dialog.close(), true);
@@ -146,27 +146,40 @@ function menu() {
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
     !android && button('Descargar APK para Android', downloadAndroid),
-    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.10', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
+    button('Información de la aplicación', () => page('STOP', 'By Orbe Technology · 0.2.11', panel(text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
-  page('Instrucciones del juego', '', panel(el('ol', {}, [
-    'Comparte el enlace, código o QR de la sala. Cada invitado marca «Estoy preparado».',
-    'Espera a que salga la letra y termine la cuenta atrás. Escribe una palabra por categoría. Al cerrar se conservan los borradores que ya recibió el servidor.',
-    'Con STOP anticipado, quien complete todas las categorías puede cerrar la ronda para todos. Si comete un error, obtiene cero puntos en toda la ronda.',
-    'El anfitrión revisa y publica. En puntuación clásica, por defecto las únicas valen 10, las repetidas 5 y las incorrectas o vacías 0.',
-    'En puntuación estratégica, cada categoría tiene 10 puntos por jugador. Las repetidas válidas reciben 5 cada una y las únicas válidas se reparten lo que queda.',
-    'Gana quien acumula más puntos. Si hay empate, se puede disputar otra ronda.'
-  ].map(line => el('li', {}, line)))),
-  panel(el('h2', {}, 'Cómo configurar STOP'),
-    text(android
-      ? 'En Inicio, pulsa Crear partida en este móvil. Comparte el enlace o QR desde la sala con los teléfonos conectados a la misma wifi.'
-      : 'Para jugar en la misma wifi ejecuta Iniciar-STOP.bat en el PC anfitrión. Entra por la dirección que muestra la consola y selecciona Jugar en red local → Crear partida. Comparte el enlace o QR desde la sala.'),
-    text('Al crearla puedes cambiar las rondas, el tiempo, las letras, las categorías y los puntos. Guarda la selección como favorita para volver a usarla.'),
-    text('En Ajustes puedes cambiar entre tema claro y oscuro, aumentar el tamaño del texto y silenciar el aviso de los últimos segundos.')), bar(back()));
+  const section = (title, ...paragraphs) => panel(el('h2', {}, title), paragraphs.map(text));
+  page('Instrucciones del juego', 'Escribe una palabra que empiece por la letra sorteada en cada categoría. Gana quien acumule más puntos.',
+    section('Elige cómo jugar',
+      'Por Internet, entra en «Jugar por Internet». Puedes crear una sala o unirte desde el enlace de WhatsApp o con el código que te pase el anfitrión. En directo todos juegan a la vez. Los invitados marcan «Estoy preparado» antes de que el anfitrión abra la primera ronda.',
+      'En una partida con plazo, abre la invitación y pulsa «Comenzar mi turno» cuando estés listo. Dispones del tiempo configurado desde ese momento, siempre que quede margen para terminar antes del cierre general. «Entregar» termina tu turno. El anfitrión puede abrir la corrección cuando todos hayan terminado o cuando venza el plazo.',
+      'En la misma red, un móvil Android puede alojar la partida desde la APK con «Crear partida en este móvil».' +
+        (android ? '' : ' También puede alojarla un PC con el servidor local de STOP. En Windows, ejecuta Iniciar-STOP.bat, abre la dirección que aparece y crea una sala desde «Jugar en red local».'),
+      'Los invitados conectados a la misma red abren el QR o la dirección local en su navegador. Si estáis sin Internet, usad el QR o la dirección directa de la sala. Mantened la app o el servidor del anfitrión abierto durante la partida.',
+      'En «Practicar en solitario» puedes jugar y corregir tus propias respuestas.'),
+    section('Prepara la partida',
+      'Al crear la sala elige la duración de los turnos, las categorías y el sistema de puntuación. En red local también puedes elegir el número de rondas y las letras permitidas. Las categorías locales pueden personalizarse y guardarse como favoritas.',
+      'En Ajustes puedes cambiar el tema, ampliar el texto y activar o silenciar los avisos.'),
+    section('Juega una ronda',
+      'Espera a que termine el sorteo y la cuenta atrás. El anfitrión puede volver a sortear la letra antes de que empiece la ronda en directo.',
+      'Escribe una palabra por categoría. Pulsa Intro para pasar a la casilla siguiente. El cronómetro sigue visible mientras bajas por el formulario.',
+      'Pulsa «Entregar» para cerrar tu turno. Si agotas el tiempo, se conservan los borradores ya recibidos. Si se corta la conexión, vuelve a la sala desde la misma app o navegador.',
+      'Con STOP anticipado, el primer jugador que complete todas las casillas puede cerrar la ronda en directo para todos. Una señal muestra quién lo pulsó. Si se aplica la penalización y alguna de sus respuestas se invalida, esa persona obtiene cero en toda la ronda. En diferido, cada jugador termina su turno por separado.'),
+    section('Cómo se puntúa',
+      'En la modalidad clásica, una respuesta válida única vale 10 puntos, una válida repetida vale 5 y una incorrecta o vacía vale 0 por defecto. El anfitrión puede ajustar estos valores al crear la partida.',
+      'En la modalidad estratégica, hay una bolsa de 10 puntos por jugador en cada categoría. Las respuestas válidas repetidas reciben 5 puntos por persona y las válidas únicas se reparten la bolsa restante. Por ejemplo, si sois cuatro y dos coinciden, esos dos obtienen 5 puntos cada uno. Si los otros dos dan respuestas válidas distintas, obtienen 15 puntos cada uno.'),
+    section('Corrección y resultados',
+      'El anfitrión revisa la tabla al cerrar la ronda. La lupa busca en Google la palabra entre comillas junto a su categoría. Puedes corregirla, marcarla como no válida e indicar el motivo. Si dos variantes son equivalentes, puedes agruparlas para que puntúen como repetidas.',
+      'Al publicar, todos ven la letra, las respuestas, los puntos por categoría y la clasificación acumulada. Desde los resultados puedes compartir el resumen por WhatsApp como texto o imagen. En red local, las partidas terminadas se guardan en el historial del dispositivo. Si hay empate en el primer puesto, el anfitrión local puede abrir un desempate.'),
+    section('Solicitar la revisión de una respuesta',
+      'Si eres invitado, pulsa «Solicitar revisión» en cualquier respuesta publicada, sea tuya, de otro invitado o del anfitrión. Puedes cuestionar una respuesta válida o una invalidada y añadir un motivo. El estado de tu solicitud aparece en la misma casilla.',
+      'Si eres anfitrión, abre «Solicitudes de revisión». Pulsa «Rechazar» para mantener el resultado, o «Aceptar y corregir» para abrir la respuesta. Al guardar se recalculan los puntos de esa ronda y la clasificación. Resuelve las solicitudes pendientes antes de abrir otra ronda. Si ya hay una en marcha, puede continuar. También puedes rectificar directamente desde «Rondas anteriores».'),
+    bar(back()));
 }
 function downloadAndroid() {
   const file = 'https://victorisacc.github.io/orbe-stop/descargas/STOP-Android.apk';
-  page('STOP para Android', 'Instalador firmado de Orbe Technology · 0.2.10',
+  page('STOP para Android', 'Instalador firmado de Orbe Technology · 0.2.11',
     panel(el('h2', {}, 'Instalar el APK'), el('ol', {},
       el('li', {}, 'Descarga el archivo desde esta página y ábrelo en el móvil Android.'),
       el('li', {}, 'Si Android lo solicita, abre Ajustes y activa «Permitir desde esta fuente» para el navegador o gestor desde el que abriste el archivo. Vuelve al instalador y confirma.'),
@@ -370,6 +383,7 @@ function renderRoom(force = false) {
   if (state.phase === 'round') roundView();
   if (state.phase === 'review') reviewView();
   if (state.phase === 'results' || state.phase === 'finished') resultsView();
+  if (state.me.host && !state.solo && state.results.length) main.append(el('div', { id: 'lan-review-requests' }));
   syncLocalRounds();
   if (state.me.host && !state.solo) main.append(bar(button('Eliminar sala', () =>
     confirmAction('Eliminar sala', 'Se borrarán las rondas guardadas en esta sala. Los invitados perderán el acceso.', () => command('delete')), true)));
@@ -524,11 +538,14 @@ const pointsLabel = points => points.toLocaleString('es-ES', { maximumFractionDi
 function lookupLink(value, category) {
   if (!value) return null;
   const url = new URL('https://www.google.com/search');
-  url.searchParams.set('q', value + ' ' + category);
+  const search = value.replaceAll('"', '').trim();
+  if (!search) return null;
+  url.searchParams.set('q', '"' + search + '" ' + category);
   return el('a', { className: 'answer-lookup', href: url.href, target: android ? '_self' : '_blank',
-    rel: 'noopener noreferrer', 'aria-label': 'Buscar en Google: ' + value + ' · ' + category }, '🔍');
+    rel: 'noopener noreferrer', title: 'Buscar respuesta literal en Google',
+    'aria-label': 'Buscar en Google la respuesta literal: ' + value + ' · ' + category }, '🔍');
 }
-function answersTable(rows, reviewing, categoryNames, onEdit) {
+function answersTable(rows, reviewing, categoryNames, onEdit, onRequest) {
   return table(['Jugador', ...categoryNames, 'Total'], rows.map(row => el('tr', {},
     el('th', { scope: 'row' }, row.name), row.cells.map((cell, index) => {
       let hint = '';
@@ -543,7 +560,7 @@ function answersTable(rows, reviewing, categoryNames, onEdit) {
         onEdit && button('Rectificar', () => onEdit(row, index), true, { 'aria-label': 'Rectificar ' + categoryNames[index] + ' de ' + row.name })),
         el('span', { className: 'status ' + code }, statuses[code]), el('small', {}, pointsLabel(cell.points)),
         cell.bonus && el('small', {}, '+' + pointsLabel(cell.bonus) + ' por ser la única válida'),
-        cell.reason && el('small', {}, cell.reason), hint && el('small', {}, hint));
+        cell.reason && el('small', {}, cell.reason), hint && el('small', {}, hint), onRequest && onRequest(row, index));
     }), el('td', {}, row.total, row.penalized && el('small', {}, 'Penalización por STOP')))));
 }
 function editAnswer({ row, index, categories: names, letter, strategic, save }) {
@@ -574,15 +591,52 @@ function editCell(row, index) {
   editAnswer({ row, index, letter, categories: state.config.categories, strategic: state.config.scoring === 'strategic',
     save: input => command('edit', { ...input, round: id }) });
 }
-function reviseLocal(result, row, index) {
+function reviseLocal(result, row, index, request) {
   editAnswer({ row, index, letter: result.letter, categories: result.categories, strategic: state.config.scoring === 'strategic',
-    save: input => command('revise-result', { ...input, round: result.id, revision: result.revision || 0 }) });
+    save: input => command('revise-result', { ...input, round: result.id, revision: result.revision || 0, request: request?.key }) });
 }
-const publishedTable = (result, rectify) => answersTable(result.rows, false, result.categories,
-  rectify && ((row, index) => rectify(result, row, index)));
-function syncPublished(target, results, rectify) {
+const requestStatus = { pending: 'Revisión solicitada · Pendiente', accepted: 'Revisión aceptada', rejected: 'Revisión rechazada' };
+function requestDialog(result, row, index, send) {
+  const reason = el('textarea', { maxLength: 240, rows: 3 });
+  modal('Solicitar revisión', text('Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter)),
+    text(result.categories[index] + ' · ' + row.name + ' · ' + (row.cells[index].value || 'Sin respuesta')),
+    el('form', { onsubmit: async event => {
+      event.preventDefault();
+      const submit = event.submitter;
+      if (submit) submit.disabled = true;
+      try {
+        if (await send(result, row, index, reason.value)) {
+          dialog.close();
+          notice('Solicitud enviada al anfitrión.');
+        }
+      } finally { if (submit) submit.disabled = false; }
+    } }, field('Motivo (opcional)', reason), bar(el('button', { type: 'submit' }, 'Enviar solicitud'), close())));
+}
+function publishedTable(result, rectify, { requests = [], send } = {}) {
+  const mine = new Map(requests.filter(item => item.round === result.id).map(item => [item.player + ':' + item.index, item]));
+  return answersTable(result.rows, false, result.categories,
+    rectify && ((row, index) => rectify(result, row, index)),
+    send && ((row, index) => {
+      const item = mine.get(row.id + ':' + index);
+      return item ? el('small', { role: 'status' }, requestStatus[item.status]) : button('Solicitar revisión',
+        () => requestDialog(result, row, index, send), true,
+        { 'aria-label': 'Solicitar revisión de ' + result.categories[index] + ' de ' + row.name });
+    }));
+}
+function publishedSignature(results, rectify, options) {
+  return JSON.stringify([results.map(result => [result.id, result.revision || 0]), Boolean(rectify), Boolean(options?.send),
+    options?.send && options.requests.map(item => [item.key, item.status])]);
+}
+function syncLatest(target, result, rectify, options) {
+  if (!target || !result) return;
+  const signature = publishedSignature([result], rectify, options);
+  if (target.dataset.signature === signature) return;
+  target.replaceChildren(publishedTable(result, rectify, options));
+  target.dataset.signature = signature;
+}
+function syncPublished(target, results, rectify, options) {
   if (!target || !results.length) return;
-  const signature = results.map(result => result.id + ':' + (result.revision || 0)).join('|') + Boolean(rectify);
+  const signature = publishedSignature(results, rectify, options);
   if (target.dataset.signature === signature) return;
   const current = target.querySelector('select')?.value || results.at(-1).id;
   const expanded = target.querySelector('details')?.open || false;
@@ -591,7 +645,7 @@ function syncPublished(target, results, rectify) {
   const detail = el('details', { open: expanded }, el('summary', {}, 'Rondas anteriores'), field('Ronda', choice), content);
   function showResult() {
     const result = results.find(item => item.id === choice.value) || results.at(-1);
-    content.replaceChildren(publishedTable(result, rectify));
+    content.replaceChildren(publishedTable(result, rectify, options));
   }
   choice.addEventListener('change', showResult);
   detail.addEventListener('toggle', () => { if (detail.open && !content.childElementCount) showResult(); });
@@ -599,9 +653,44 @@ function syncPublished(target, results, rectify) {
   target.dataset.signature = signature;
   target.replaceChildren(detail);
 }
+function syncReviewRequests(target, { requests, results, name, revise, reject }) {
+  if (!target) return;
+  const pending = requests.filter(item => item.status === 'pending').sort((a, b) => a.createdAt - b.createdAt);
+  const signature = JSON.stringify([pending, results.map(result => [result.id, result.revision]), pending.map(item => name(item.requester))]);
+  if (target.dataset.signature === signature) return;
+  target.dataset.signature = signature;
+  const cards = pending.map(item => {
+    const result = results.find(round => round.id === item.round);
+    const row = result?.rows.find(player => player.id === item.player);
+    const cell = row?.cells[item.index];
+    if (!cell) return panel(text('La casilla solicitada ya no está disponible.'), button('Rechazar', () => reject(item), true));
+    return panel(el('h3', {}, 'Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter) + ' · ' + result.categories[item.index]),
+      text((cell.value || 'Sin respuesta') + ' · ' + row.name + ' · ' + pointsLabel(cell.points)),
+      text('Solicitante · ' + name(item.requester)), item.reason && text(item.reason),
+      lookupLink(cell.value || cell.original, result.categories[item.index]),
+      bar(button('Rechazar', () => reject(item), true), button('Aceptar y corregir', () => revise(result, row, item.index, item))));
+  });
+  target.replaceChildren(panel(el('h2', {}, 'Solicitudes de revisión'),
+    el('p', { role: 'status' }, pending.length === 1 ? '1 pendiente' : pending.length + ' pendientes'), cards));
+}
+function syncRoundGate(control, message, requests) {
+  if (!control || !message) return;
+  const pending = requests?.some(item => item.status === 'pending') ?? false;
+  control.disabled = pending;
+  message.hidden = !pending;
+}
 function syncLocalRounds() {
-  const results = ['results', 'finished'].includes(state.phase) ? state.results.slice(0, -1) : state.results;
-  syncPublished($('lan-prior-rounds'), results, state.me.host && reviseLocal);
+  const showingResults = ['results', 'finished'].includes(state.phase);
+  const results = showingResults ? state.results.slice(0, -1) : state.results;
+  const options = { requests: state.requests || [], send: !state.me.host && state.me.plays &&
+    ((result, row, index, reason) => command('request-review', { round: result.id, player: row.id, index, reason })) };
+  const rectify = state.me.host && reviseLocal;
+  if (showingResults) syncLatest($('lan-latest-result'), state.results.at(-1), rectify, options);
+  syncPublished($('lan-prior-rounds'), results, rectify, options);
+  syncReviewRequests($('lan-review-requests'), { requests: options.requests, results: state.results,
+    name: id => state.members.find(member => member.id === id)?.name || 'Jugador',
+    revise: reviseLocal, reject: item => command('reject-review', { request: item.key }) });
+  syncRoundGate($('lan-next-round'), $('lan-next-round-hint'), options.requests);
 }
 function reviewView() {
   main.replaceChildren(el('h1', {}, state.me.host ? 'Revisar ronda ' + state.round.number : 'Ronda cerrada'),
@@ -683,7 +772,7 @@ function resultButtons(item) {
 }
 const onlineGame = onlineInterface({ el, button, panel, bar, fields, field, box, select, number, text, page: onlinePage,
   back, notice, copy, read, write, ranking, modal, dialog, resultButtons, answerKey, deliveryNotice, countdownWarning,
-  lookupLink, editAnswer, publishedTable, syncPublished, stopAnnouncement, pointsLabel, confirmAction,
+  lookupLink, editAnswer, syncLatest, syncPublished, syncReviewRequests, syncRoundGate, stopAnnouncement, pointsLabel, confirmAction,
   isOnlinePage: () => screen === 'online' });
 function openOnline() { onlineGame.menu(); }
 function resultsView() {
@@ -694,10 +783,12 @@ function resultsView() {
   main.replaceChildren(el('h1', {}, finished ? 'Clasificación final' : 'Resultados de la ronda ' + result.number),
     self && text(self.total + ' puntos en la ronda · ' + place.total + ' acumulados · Puesto ' + place.place),
     ...(podium ? [podium] : []), panel(el('h2', {}, 'Clasificación general'), ranking(state.ranking)),
-    panel(el('h2', {}, 'Respuestas · Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter)), publishedTable(result, state.me.host && reviseLocal)),
+    panel(el('h2', {}, 'Respuestas · Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter)), el('div', { id: 'lan-latest-result' })),
     el('div', { id: 'lan-prior-rounds' }),
     resultButtons(item),
-    bar(state.me.host && (!finished || state.canTiebreak) && button(finished ? 'Jugar desempate' : 'Siguiente ronda', () => command('next')),
+    el('p', { id: 'lan-next-round-hint', hidden: true, role: 'status' }, 'Resuelve las solicitudes de revisión pendientes antes de abrir otra ronda.'),
+    bar(state.me.host && (!finished || state.canTiebreak) && button(finished ? 'Jugar desempate' : 'Siguiente ronda', () => command('next'),
+      false, { id: 'lan-next-round' }),
       button('Exportar JSON', () => exportResult(item), true), button('Compartir', () => share(item), true), back()));
 }
 function historyView() {

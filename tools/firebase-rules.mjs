@@ -30,10 +30,17 @@ const oneOf = (...values) => '(' + values.map(value => "newData.val() == '" + va
 const validate = values => Object.fromEntries([...Object.entries(values).map(([key, condition]) => [key, { '.validate': condition }]), ['$other', { '.validate': false }]]);
 const timestamp = 'newData.isNumber() && newData.val() == now';
 const boundedIndex = '$index.matches(/^(0|[1-9]|1[0-9]|20)$/)';
+const challengeResult = R + ".child('results').child($round)";
+const challengeKey = ".child($requester).child($round).child($player).child($index)";
+const challengeRoom = "newData.parent().parent().parent().parent().parent()";
+const pendingPath = ".child('pendingRequests')" + challengeKey;
+const revisedResult = challengeRoom + ".parent().child('results').child($round)";
+const oldChallengeStatus = R + ".child('requests')" + challengeKey + ".child('status')";
+const newChallengeStatus = challengeRoom + ".child('requests')" + challengeKey + ".child('status')";
 const conditionalAnswers = Array.from({ length: 21 }, (_, index) => {
   const cat = meta + ".child('categories/" + index + "')";
   const field = "newData.parent().parent().child('inputs').child($round).child(auth.uid).child('values/" + index + "')";
-  return "(!" + cat + ".exists() || (" + field + ".isString() && " + field + ".val().matches(/.*[^\\s].*/)))";
+  return "(!" + cat + ".exists() || (" + field + ".isString() && " + field + ".val().matches(/.*[^ \\t\\r\\n].*/)))";
 });
 const roomMembersAfter = "newData.parent().parent().child('meta')";
 const leagueMembersAfter = "newData.parent().parent().child('meta')";
@@ -46,6 +53,7 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
   timedRounds: { '.read': authenticated },
   resultReview: { '.read': authenticated },
   roomManagement: { '.read': authenticated },
+  roundChallenges: { '.read': authenticated },
   rooms: { '$room': {
     '.write': roomHost + " && data.exists() && !newData.exists() && (" + meta + ".child('league').val() == '' || "
       + "!newData.parent().parent().child('leagues').child(" + meta + ".child('league').val()).child('matches').child($room).exists())",
@@ -81,7 +89,7 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
       '.read': member,
       '$round': {
         '.write': roomHost + ' && ' + roundId + " && newData.exists() && now < " + meta + ".child('expiresAt').val() && "
-          + "(!data.exists() || (now < data.child('starts').val() && data.child('letter').isString() && newData.child('letter').isString() "
+          + "((!data.exists() && !" + R + ".child('pendingRequests').exists()) || (data.exists() && now < data.child('starts').val() && data.child('letter').isString() && newData.child('letter').isString() "
           + "&& newData.child('letter').val() != data.child('letter').val() && newData.child('starts').val() == data.child('starts').val() "
           + "&& newData.child('ends').val() == data.child('ends').val()))",
         '.validate': required(['starts','ends']) + " && (newData.hasChild('letter') != newData.hasChild('seconds'))",
@@ -148,6 +156,36 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
           + futureSubmission + ".child('final').val() == true && " + conditionalAnswers.join(' && ')
       }
     },
+    requests: {
+      '.read': roomHost,
+      '$requester': {
+        '.read': member + ' && auth.uid == $requester',
+        '$round': { '$player': { '$index': {
+          '.write': member + " && auth.uid == $requester && auth.uid != " + meta + ".child('host').val()"
+            + ' && !data.exists() && newData.exists() && ' + roundId + ' && ' + challengeResult + '.exists()'
+            + ' && ' + R + ".child('members').child($player).exists()"
+            + ' && ' + boundedIndex + ' && ' + meta + ".child('categories').child($index).exists()"
+            + ' && ' + challengeRoom + pendingPath + '.val() == true',
+          '.validate': required(['status', 'reason', 'createdAt']),
+          ...validate({ reason: str(240), createdAt: timestamp }),
+          status: {
+            '.write': roomHost + " && data.val() == 'pending' && newData.exists() && !"
+              + challengeRoom + '.parent()' + pendingPath + '.exists()',
+            '.validate': "(!data.exists() && newData.val() == 'pending') || (data.val() == 'pending' && (newData.val() == 'rejected' || "
+              + "(newData.val() == 'accepted' && " + revisedResult + ".child('revision').isNumber() && "
+              + revisedResult + ".child('revision').val() == (" + challengeResult + ".child('revision').exists() ? "
+              + challengeResult + ".child('revision').val() + 1 : 1) && "
+              + revisedResult + ".child('payload').val() != " + challengeResult + ".child('payload').val())))"
+          }
+        } } }
+      }
+    },
+    pendingRequests: { '$requester': { '$round': { '$player': { '$index': {
+      '.write': '(' + member + " && auth.uid == $requester && !data.exists() && newData.val() == true && !"
+        + oldChallengeStatus + ".exists() && " + newChallengeStatus + ".val() == 'pending') || ("
+        + roomHost + " && data.val() == true && !newData.exists() && " + oldChallengeStatus + ".val() == 'pending' && ("
+        + newChallengeStatus + ".val() == 'accepted' || " + newChallengeStatus + ".val() == 'rejected'))"
+    } } } } },
     results: {
       '.read': readableScores,
       '$round': {

@@ -12,7 +12,7 @@ PUBLIC = ROOT / "public"
 
 @functools.cache
 def module_url(name):
-    source = (PUBLIC / name).read_text(encoding="utf-8")
+    source = (PUBLIC / name.split("?", 1)[0]).read_text(encoding="utf-8")
     bundle = re.sub(r"from '\./([^']+)'", lambda part: "from '" + module_url(part[1]) + "'", source)
     return "data:text/javascript;base64," + base64.b64encode(bundle.encode()).decode()
 
@@ -29,12 +29,12 @@ function click(name) {
 try {
   await import(MODULE);
   click('Instrucciones del juego');
-  if (!document.body.textContent.includes('Cómo configurar STOP')) throw Error('Falta la guía integrada.');
+  if (!document.body.textContent.includes('Solicitar la revisión de una respuesta')) throw Error('Falta la guía ampliada.');
   click('Menú principal');
   click('Practicar en solitario');
   document.querySelectorAll('form input')[0].value = 'Víctor';
   document.querySelector('form').requestSubmit();
-  await sleep(4650);
+  await sleep(10450);
   const fields = document.querySelectorAll('#answers input');
   if (fields.length !== 5 || fields[0].disabled) throw Error('No se abrió el formulario de ronda.');
   const letter = document.getElementById('letter').textContent;
@@ -57,7 +57,7 @@ try {
 if not EDGE.is_file():
     raise SystemExit("Microsoft Edge no está instalado en la ruta habitual.")
 html = (PUBLIC / "index.html").read_text(encoding="utf-8")
-html = re.sub(r'<script type="module" src="./app\.js"></script>', '', html)
+html = re.sub(r'<script type="module" src="./app\.js[^"]*"></script>', '', html)
 script = script.replace("MODULE", '"' + module_url("app.js") + '"')
 html = html.replace("</body>", '<script type="module">' + script + '</script></body>')
 with tempfile.TemporaryDirectory(prefix="orbe-stop-ui-") as directory:
@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix="orbe-stop-ui-") as directory:
         run = subprocess.run(
             [str(EDGE), "--headless=new", "--no-first-run", "--disable-background-networking",
              "--disable-component-update", "--disable-sync", "--no-proxy-server",
-             "--virtual-time-budget=8000", "--dump-dom",
+             "--virtual-time-budget=14500", "--dump-dom",
              "--user-data-dir=" + str(Path(directory) / "profile"), fixture.as_uri()],
             capture_output=True, timeout=30, encoding="utf-8", errors="replace",
             creationflags=subprocess.CREATE_NO_WINDOW,

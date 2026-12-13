@@ -8,6 +8,17 @@ const publicStopPage = 'https://victorisacc.github.io/orbe-stop/';
 const roomId = value => /^[a-f0-9]{32}$/.test(value || '');
 const roundId = value => /^(0[1-9]|1[0-9]|2[0-8])$/.test(value || '');
 const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+const requestKey = (requester, round, player, index) => [requester, round, player, index].join('/');
+
+function listRequests(tree) {
+  const requests = [];
+  for (const [requester, rounds] of Object.entries(tree || {}))
+    for (const [round, players] of Object.entries(rounds))
+      for (const [player, categories] of Object.entries(players))
+        for (const [index, item] of Object.entries(categories))
+          requests.push({ ...item, requester, round, player, index: Number(index), key: requestKey(requester, round, player, index) });
+  return requests;
+}
 
 function check(test, message) {
   if (!test) throw new Error(message);
@@ -152,6 +163,16 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return canManage;
   }
+  let challengesAvailable = false, checkChallengesAfter = 0;
+  async function supportsChallenges() {
+    if (challengesAvailable || time() < checkChallengesAfter) return challengesAvailable;
+    try { await access('roundChallenges'); challengesAvailable = true; }
+    catch (error) {
+      if (![401, 403].includes(error.status)) throw error;
+      checkChallengesAfter = time() + 10000;
+    }
+    return challengesAvailable;
+  }
   async function watchBranch(code, branch, onChange, signal) {
     const url = await databaseUrl(roomPath(code) + '/' + branch);
     const response = await http(url, {
@@ -228,8 +249,15 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     const results = Object.entries(published || {}).sort(([a],[b]) => a.localeCompare(b))
       .map(([,value]) => JSON.parse(value.payload));
     const round = rounds?.[current];
-    let attempt, attempts, deliveries, earlyReview, letter;
+    let attempt, attempts, deliveries, earlyReview, letter, requests = [], canRequest = false;
     const tasks = [];
+    if (results.length) tasks.push(supportsChallenges().then(async supported => {
+      if (!supported) return;
+      const host = meta.host === who.uid;
+      const entries = await access(path + '/requests' + (host ? '' : '/' + who.uid));
+      requests = listRequests(host ? entries : { [who.uid]: entries || {} });
+      canRequest = true;
+    }));
     if (round?.seconds) {
       const attemptsPath = path + '/attempts/' + current;
       if (meta.host === who.uid) tasks.push(access(attemptsPath).then(value => {
@@ -257,7 +285,7 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return { code, uid: who.uid, meta, members: members || {}, rounds: rounds || {}, stops: stops || {},
       current, round: letter ? { ...round, letter } : round, own, enhanced, attempt, attempts, deliveries, earlyReview,
-      results, published: published?.[current] != null, ranking: standings(results), canRevise, management };
+      results, published: published?.[current] != null, ranking: standings(results), canRevise, management, canRequest, requests };
   }
   async function ready(code, ready) {
     const who = await authenticate();
@@ -267,6 +295,7 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     const previous = state.current ? Number(state.current) : 0;
     check(previous < 28, 'Esta sala admite un máximo de 28 rondas.');
     check(!state.current || state.published, 'Publica la ronda anterior antes de abrir otra.');
+    check(!state.requests?.some(item => item.status === 'pending'), 'Resuelve las solicitudes de revisión pendientes antes de abrir otra ronda.');
     if (!state.current && state.meta.mode === 'live') {
       const members = Object.values(state.members);
       check(members.length >= 2 && members.every(player => player.ready), 'Espera a que haya al menos dos jugadores y todos estén preparados.');
@@ -283,8 +312,18 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     if (state.meta.mode === 'deferred') {
       check(await supportsTimedRounds(true), 'Firebase aún no permite los turnos individuales. Comprueba las reglas publicadas y vuelve a abrir la ronda.');
       check(end - start >= seconds * 1000, 'El plazo general debe permitir completar todo el tiempo de juego.');
-      await access(path, 'PATCH', { ['rounds/' + key]: { starts: start, ends: end, seconds }, ['letters/' + key]: letter });
-    } else await access(path + '/rounds/' + key, 'PUT', { letter, starts: start, ends: end });
+    }
+    try {
+      if (state.meta.mode === 'deferred') {
+        await access(path, 'PATCH', { ['rounds/' + key]: { starts: start, ends: end, seconds }, ['letters/' + key]: letter });
+      } else await access(path + '/rounds/' + key, 'PUT', { letter, starts: start, ends: end });
+    } catch (error) {
+      if (state.canRequest && [401, 403].includes(error.status)) {
+        const pending = listRequests(await access(path + '/requests'));
+        check(!pending.some(item => item.status === 'pending'), 'Ha llegado una solicitud de revisión. Resuélvela antes de abrir otra ronda.');
+      }
+      throw error;
+    }
   }
   async function reroll(state) {
     check(state.uid === state.meta.host && state.management && roundId(state.current), 'Solo el anfitrión puede volver a sortear.');
@@ -365,14 +404,40 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
       await linkResult(state);
     } else await access(path + '/results/' + state.current, 'PUT', result);
   }
-  async function revise(state, result, player, index, input) {
+  async function requestReview(state, result, row, index, reason) {
+    check(state.canRequest && state.uid !== state.meta.host && state.members[state.uid]
+      && state.results.some(item => item.id === result.id && item.rows.find(player => player.id === row.id)?.cells[index]),
+    'Solo los invitados pueden solicitar la revisión de una respuesta publicada.');
+    const key = requestKey(state.uid, result.id, row.id, index);
+    check(!state.requests.some(item => item.key === key), 'Ya has solicitado revisar esta respuesta.');
+    await access(roomPath(state.code), 'PATCH', {
+      ['requests/' + key]: { status: 'pending', reason: clean(reason, 240), createdAt: serverTime },
+      ['pendingRequests/' + key]: true
+    });
+  }
+  async function rejectReview(state, request) {
+    check(state.uid === state.meta.host && state.requests.some(item => item.key === request.key && item.status === 'pending'),
+      'La solicitud ya no está pendiente.');
+    await access(roomPath(state.code), 'PATCH', {
+      ['requests/' + request.key + '/status']: 'rejected', ['pendingRequests/' + request.key]: null
+    });
+  }
+  async function revise(state, result, player, index, input, request) {
     check(state.uid === state.meta.host && roundId(result.id), 'Solo el anfitrión puede corregir resultados.');
     check(await supportsResultReview(true), 'Publica las reglas de Firebase de STOP 0.2.8 para rectificar los resultados.');
     const revised = reviseResult(state.meta, result, player, index, input);
+    const path = roomPath(state.code);
+    const resultsPath = 'results/' + result.id;
+    const patch = { payload: JSON.stringify(revised), revision: revised.revision };
     try {
-      await access(roomPath(state.code) + '/results/' + result.id, 'PATCH', {
-        payload: JSON.stringify(revised), revision: revised.revision
-      });
+      if (request) {
+        check(state.requests.some(item => item.key === request.key && item.status === 'pending'
+          && item.round === result.id && item.player === player && item.index === index), 'La solicitud ya no está pendiente.');
+        await access(path, 'PATCH', {
+          [resultsPath + '/payload']: patch.payload, [resultsPath + '/revision']: patch.revision,
+          ['requests/' + request.key + '/status']: 'accepted', ['pendingRequests/' + request.key]: null
+        });
+      } else await access(path + '/' + resultsPath, 'PATCH', patch);
     } catch (error) {
       if ([401, 403].includes(error.status)) {
         const latest = await access(roomPath(state.code) + '/results/' + result.id);
@@ -428,5 +493,6 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
   return { createRoom, joinRoom, room,
     watchRounds: (code, callback, signal) => watchBranch(code, 'rounds', callback, signal),
     watchStops: (code, callback, signal) => watchBranch(code, 'stops', callback, signal),
-    ready, schedule, reroll, deleteRoom, startAttempt, openReview, submit, review, publish, revise, linkResult, createLeague, joinLeague, league, archiveLeague };
+    ready, schedule, reroll, deleteRoom, startAttempt, openReview, submit, review, publish, revise, requestReview, rejectReview,
+    linkResult, createLeague, joinLeague, league, archiveLeague };
 }

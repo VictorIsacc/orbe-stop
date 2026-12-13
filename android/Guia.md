@@ -28,6 +28,12 @@
 2. Pulsa una palabra para corregirla o desmarcar **Válida** y escribir el motivo. Si dos variantes cuentan como la misma respuesta, escribe la misma **Equivalencia** en las dos.
 3. Pulsa **Confirmar y publicar**. Todos verán las respuestas, los puntos de la ronda y la clasificación. El anfitrión puede iniciar un desempate al final si hay igualdad en el primer puesto.
 
+## Solicitar una revisión
+
+- Si eres invitado, pulsa **Solicitar revisión** en una casilla de los resultados. Puedes pedir que se revise una respuesta tuya, de otro invitado o del anfitrión, tanto si se dio por válida como si se invalidó. Puedes escribir un motivo y consultar la resolución en la misma casilla.
+- Si eres anfitrión, abre **Solicitudes de revisión**. Pulsa **Rechazar** para mantener la puntuación, o **Aceptar y corregir** para abrir la respuesta. Al guardar se recalculan esa ronda y la clasificación.
+- Resuelve las solicitudes pendientes antes de abrir otra ronda. Si ya hay una en marcha, puede continuar.
+
 ## Reconectar y practicar
 
 - Tras una desconexión, vuelve a abrir la misma dirección desde la misma app o navegador. Se conserva la sesión mientras la sala siga activa.

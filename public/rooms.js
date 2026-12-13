@@ -40,6 +40,7 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
       delivered: player.host && round ? Object.keys(round.entries).filter(id => round.entries[id].final) : undefined,
       review: room.phase === 'review' && player.host ? score(room.config, round) : null,
       results: room.results, ranking: standings(room.results),
+      requests: Object.values(room.requests || {}).filter(item => player.host || item.requester === player.id),
       canTiebreak: room.phase === 'finished' && !room.tiebreak && tied(room)
     };
   }
@@ -165,16 +166,41 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
         room.phase = room.results.length >= room.config.rounds ? 'finished' : 'results';
         break;
       }
+      case 'request-review': {
+        requireThat(!player.host && player.plays, 'Solo los invitados pueden solicitar revisiones.', 403);
+        const result = room.results.find(item => item.id === input.round);
+        requireThat(Number.isInteger(input.index) && result?.rows.find(row => row.id === input.player)?.cells[input.index],
+          'Selecciona una respuesta publicada.', 404);
+        const key = [player.id, result.id, input.player, input.index].join(':');
+        room.requests ??= {};
+        requireThat(!room.requests[key], 'Ya has solicitado revisar esta respuesta.', 409);
+        room.requests[key] = { key, requester: player.id, round: result.id, player: input.player,
+          index: input.index, reason: clean(input.reason, 240), createdAt: now, status: 'pending' };
+        break;
+      }
+      case 'reject-review': {
+        requireThat(player.host, 'Solo el anfitrión puede resolver revisiones.', 403);
+        const request = Object.hasOwn(room.requests || {}, input.request) && room.requests[input.request];
+        requireThat(request?.status === 'pending', 'La solicitud ya no está pendiente.', 409);
+        request.status = 'rejected';
+        break;
+      }
       case 'revise-result': {
         requireThat(player.host, 'Solo el anfitrión puede corregir resultados.', 403);
         const position = room.results.findIndex(result => result.id === input.round);
         const result = room.results[position];
         requireThat(result && input.revision === (result.revision || 0), 'Los resultados han cambiado. Vuelve a abrir la corrección.', 409);
+        const request = Object.hasOwn(room.requests || {}, input.request) && room.requests[input.request];
+        if (input.request != null) requireThat(request?.status === 'pending' && request.round === input.round
+          && request.player === input.player && request.index === input.index, 'La solicitud ya no está pendiente.', 409);
         room.results[position] = reviseResult(room.config, result, input.player, input.index, input);
+        if (request) request.status = 'accepted';
         break;
       }
       case 'next':
         requireThat(player.host && (room.phase === 'results' || room.phase === 'finished' && !room.tiebreak && tied(room)), 'No se puede iniciar otra ronda.', 403);
+        requireThat(!Object.values(room.requests || {}).some(item => item.status === 'pending'),
+          'Resuelve las solicitudes de revisión pendientes antes de abrir otra ronda.', 409);
         if (room.phase === 'finished') room.tiebreak = true;
         next(room, now);
         break;

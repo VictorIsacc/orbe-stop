@@ -35,6 +35,8 @@
 
 ## Decisiones para retomar
 
+- STOP 0.2.11 amplía las instrucciones integradas en la PWA e incorpora solicitudes de revisión de invitados, incluidas las respuestas del anfitrión. Aceptar guarda la rectificación, recalcula la ronda y actualiza la clasificación. Las solicitudes pendientes bloquean la apertura de otra ronda y permiten terminar la que ya está en marcha. El modo por Internet requiere publicar las reglas 0.2.11.
+- La lupa busca la grafía de la casilla entre comillas, junto a su categoría. Se verificaron la consulta de «Granadda» y la revisión de una respuesta del anfitrión desde dos pestañas con sesiones separadas. Pasaron 24 pruebas de Node.js y la partida de comprobación en Firebase Emulator, con bloqueo de apertura, rechazo, rectificación atómica y sincronización de la liga. Se verificó la firma del APK. Pendiente probar el instalador en un móvil y publicar las reglas en Firebase de producción.
 - STOP 0.2.10 incorpora «Volver a sortear» en la cuenta atrás, eliminación individual de salas por el anfitrión y archivo de ligas con la clasificación conservada. La PWA ofrece el instalador Android firmado, instrucciones de instalación, pasos para jugar en wifi y las reglas de puntuación. El menú nativo del APK incorpora el icono de STOP y destaca la creación local. Las opciones de administración por Internet requieren las reglas de Firebase 0.2.10.
 
 - STOP 0.2.9 comparte las invitaciones de wifi por WhatsApp como un enlace HTTPS pulsable. El invitado abre la página de STOP y pulsa «Abrir partida local» para conectar con el anfitrión en la misma red. El código y la IP están en el fragmento del enlace. El QR y la opción de copiar mantienen la dirección directa para jugar sin una conexión a Internet.

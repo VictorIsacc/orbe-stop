@@ -1,4 +1,4 @@
-import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js?v=0.2.10';
+import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js?v=0.2.11';
 import { alphabet, categories, correctionData, defaults, displayLetter, rouletteLetter, score } from './game.js?v=0.2.8';
 
 const personalDrawLength = 1400;
@@ -200,7 +200,8 @@ export function onlineInterface(ui, cloud = createCloud()) {
       void act(() => cloud.schedule(state, { letter: chosen, seconds: Number(seconds.value), until: new Date(end.value).getTime() }));
     } }, fields(field('Letra', letter), field(deferred ? 'Segundos por jugador' : 'Segundos', seconds),
       deferred && field('Fecha y hora límite de la ronda', end)),
-    el('button', { type: 'submit' }, 'Abrir ronda'));
+    el('button', { id: 'online-next-round', type: 'submit' }, 'Abrir ronda'),
+    el('p', { id: 'online-next-round-hint', hidden: true, role: 'status' }, 'Resuelve las solicitudes de revisión pendientes antes de abrir otra ronda.'));
   }
   function memberList(lobby) {
     return Object.entries(state.members).map(([uid, player]) => {
@@ -284,7 +285,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
   function renderRoom(force = false) {
     const revisions = state.published ? state.results.map(result => result.revision || 0).join(',') : '';
     const key = [state.code, state.current, state.published, !!closed(), state.attempt != null, !!state.round?.letter, !!state.own?.final,
-      !!review, state.members[state.uid]?.ready, revisions, state.canRevise, state.management].join('|');
+      !!review, state.members[state.uid]?.ready, revisions, state.canRevise, state.management, state.canRequest].join('|');
     if (!force && roomViewKey === key) { updateRoundStatus(); syncRoomResults(); return; }
     roomViewKey = key;
     clearViewTimers();
@@ -300,7 +301,7 @@ export function onlineInterface(ui, cloud = createCloud()) {
     } else if (state.published) {
       const result = state.results.at(-1);
       panels.push(panel(el('h2', {}, 'Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter)),
-        ui.publishedTable(result, whose() && state.canRevise && revise), ui.resultButtons({ title: state.meta.title, ranking: state.ranking })));
+        el('div', { id: 'online-latest-result' }), ui.resultButtons({ title: state.meta.title, ranking: state.ranking })));
       if (whose() && !state.canRevise) panels.push(panel(text('Publica las reglas de Firebase de STOP 0.2.8 para rectificar las rondas en línea.')));
       if (whose() && state.meta.league) panels.push(panel(button('Registrar en la liga', () => act(() => cloud.linkResult(state), () => notice('Resultado registrado.')), true)));
     } else if (closed()) {
@@ -330,6 +331,10 @@ export function onlineInterface(ui, cloud = createCloud()) {
     if (state.current && !state.published && state.meta.mode === 'deferred') panels.push(panel(invitation));
     if (state.ranking.length) panels.push(panel(el('h2', {}, 'Clasificación acumulada'), el('div', { id: 'online-rank' })));
     if (state.results?.length) panels.push(el('div', { id: 'online-prior-rounds' }));
+    if (whose() && state.results?.length) panels.push(el('div', { id: 'online-review-requests' }));
+    if (whose() && state.results?.length && !state.canRequest) {
+      panels.push(panel(text('Publica las reglas de Firebase de STOP 0.2.11 para habilitar las solicitudes de revisión en línea.')));
+    }
     show(state.meta.title, meeting + ' · Código ' + state.code, ...panels, bar(actions));
     followRounds();
     if (!review) poll = setInterval(() => {
@@ -360,8 +365,18 @@ export function onlineInterface(ui, cloud = createCloud()) {
       section.replaceChildren(ranking(state.ranking));
       section.dataset.signature = signature;
     }
-    if (state.results?.length) ui.syncPublished(document.getElementById('online-prior-rounds'),
-      state.published ? state.results.slice(0, -1) : state.results, whose() && state.canRevise && revise);
+    if (!state.results?.length) return;
+    const rectify = whose() && state.canRevise && revise;
+    const options = { requests: state.requests, send: state.canRequest && !whose() &&
+      ((result, row, index, reason) => act(() => cloud.requestReview(state, result, row, index, reason))) };
+    if (state.published) ui.syncLatest(document.getElementById('online-latest-result'), state.results.at(-1), rectify, options);
+    ui.syncPublished(document.getElementById('online-prior-rounds'),
+      state.published ? state.results.slice(0, -1) : state.results, rectify, options);
+    if (state.canRequest) ui.syncReviewRequests(document.getElementById('online-review-requests'), {
+      requests: state.requests, results: state.results, name: id => state.members[id]?.name || 'Jugador',
+      revise, reject: item => act(() => cloud.rejectReview(state, item))
+    });
+    ui.syncRoundGate(document.getElementById('online-next-round'), document.getElementById('online-next-round-hint'), state.requests);
   }
   function roundForm() {
     const stored = read(roomKey(), null);
@@ -432,10 +447,10 @@ export function onlineInterface(ui, cloud = createCloud()) {
         return true;
       } });
   }
-  function revise(result, row, index) {
+  function revise(result, row, index, request) {
     const snapshot = state;
     ui.editAnswer({ row, index, letter: result.letter, categories: result.categories, strategic: snapshot.meta.scoring === 'strategic',
-      save: input => act(() => cloud.revise(snapshot, result, row.id, index, input)) });
+      save: input => act(() => cloud.revise(snapshot, result, row.id, index, input, request)) });
   }
   function createLeagueForm() {
     const name = alias(), title = box('', { required: true, maxLength: 60 });
