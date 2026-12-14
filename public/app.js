@@ -12,7 +12,7 @@ const main = $('main');
 const dialog = $('dialog');
 const brandAlt = 'Orbe Technology Company, by Vigabar®';
 const brandLogo = './assets/orbe-wordmark.webp';
-const welcomeDuration = 3500;
+const welcomeDuration = 5000;
 const prefs = { theme: 'auto', zoom: '100', sound: true, ...read('prefs', {}) };
 const params = new URL(location.href).searchParams;
 const invitation = params.get('sala') || '';
@@ -140,7 +140,8 @@ function menu() {
   screen = 'menu'; rendered = '';
   const card = (title, detail, action) => el('article', { className: 'card' }, el('h2', {}, title), text(detail), button(title, action));
   main.replaceChildren(el('section', { className: 'hero' },
-    el('div', {}, el('h1', {}, 'STOP'), text('Una letra para todos. ¿Cuántas palabras puedes encontrar?')),
+    el('div', {}, el('h1', {}, el('img', { className: 'hero-sign', src: './assets/logo.svg', alt: 'STOP' })),
+      text('Una letra para todos. ¿Cuántas palabras puedes encontrar?')),
     el('img', { className: 'orbe-seal', src: './assets/orbe-seal.webp', alt: brandAlt })),
   el('div', { className: 'grid' },
     card('Jugar en red local', 'Crea una sala o únete desde la misma wifi.', localMenu),
@@ -149,7 +150,7 @@ function menu() {
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
     !android && button('Descargar APK para Android', downloadAndroid),
-    button('Información de la aplicación', () => page('STOP', '', panel(el('img', { className: 'orbe-wordmark', src: brandLogo, alt: brandAlt }), text('Versión 0.2.14'),
+    button('Información de la aplicación', () => page('STOP', '', panel(el('img', { className: 'orbe-wordmark', src: brandLogo, alt: brandAlt }), text('Versión 0.2.15'),
       text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
@@ -182,8 +183,8 @@ function instructions() {
     bar(back()));
 }
 function downloadAndroid() {
-  const file = 'https://victorisacc.github.io/orbe-stop/descargas/STOP-Android.apk?v=0.2.14';
-  page('STOP para Android', 'Instalador firmado · 0.2.14',
+  const file = 'https://victorisacc.github.io/orbe-stop/descargas/STOP-Android.apk?v=0.2.15';
+  page('STOP para Android', 'Instalador firmado · 0.2.15',
     panel(el('h2', {}, 'Instalar el APK'), el('ol', {},
       el('li', {}, 'Descarga el archivo desde esta página y ábrelo en el móvil Android.'),
       el('li', {}, 'Si Android lo solicita, abre Ajustes y activa «Permitir desde esta fuente» para el navegador o gestor desde el que abriste el archivo. Vuelve al instalador y confirma.'),
@@ -819,7 +820,22 @@ function stats() {
     'Media por ronda · ' + (rounds ? (total / rounds).toLocaleString('es-ES', { maximumFractionDigits: 1 }) : '0')
   ].map(line => el('li', {}, line)))), bar(back()));
 }
+function exitGame() {
+  const leave = () => {
+    void sendDraft();
+    clearTimeout(timer);
+    onlineGame.stopTimers();
+    page('Has salido de STOP', 'Puedes cerrar esta ventana.', bar(button('Volver a STOP', menu)));
+    window.close();
+  };
+  if (screen === 'room' || screen === 'online') {
+    modal('¿Salir de STOP?', text('Puedes volver al juego desde el menú si la partida sigue abierta.'),
+      bar(button('Salir', () => { dialog.close(); leave(); }), button('Seguir jugando', () => dialog.close(), true)));
+  } else leave();
+}
 $('home').addEventListener('click', menu);
+$('exit-game').hidden = android;
+$('exit-game').addEventListener('click', exitGame);
 $('settings').addEventListener('click', preferences);
 $('theme').addEventListener('click', () => {
   prefs.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; applyPrefs();

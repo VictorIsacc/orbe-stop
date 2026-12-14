@@ -30,7 +30,6 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -52,7 +51,7 @@ import org.json.JSONObject;
 import org.json.JSONTokener;
 
 public final class MainActivity extends Activity {
-    private static final long WELCOME_DURATION_MS = 3500;
+    private static final long WELCOME_DURATION_MS = 5000;
     private static final String ENGINE = "https://orbe-stop-engine.invalid";
     private static final String ENGINE_PAGE = ENGINE + "/android/engine/index.html";
     private static final String HOME = LocalServer.url(LocalServer.LOOPBACK);
@@ -124,27 +123,15 @@ public final class MainActivity extends Activity {
     private void showWelcome() {
         root();
         LinearLayout welcome = root;
+        welcome.setGravity(Gravity.CENTER);
         welcome.setBackgroundColor(Color.rgb(20, 25, 31));
-        FrameLayout artwork = new FrameLayout(this);
-        welcome.addView(artwork, new LinearLayout.LayoutParams(-1, -1));
-        ImageView sign = new ImageView(this);
-        sign.setImageResource(R.drawable.stop_icon);
-        sign.setAlpha(.27f);
-        sign.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        artwork.addView(sign, new FrameLayout.LayoutParams(dp(300), dp(300), Gravity.CENTER));
-        LinearLayout foreground = new LinearLayout(this);
-        foreground.setOrientation(LinearLayout.VERTICAL);
-        foreground.setGravity(Gravity.CENTER);
-        artwork.addView(foreground, new FrameLayout.LayoutParams(-1, -1));
         ImageView seal = new ImageView(this);
         seal.setImageResource(R.drawable.orbe_seal);
         seal.setContentDescription("Orbe Technology Company, by Vigabar®");
-        foreground.addView(seal, new LinearLayout.LayoutParams(dp(216), dp(216)));
-        Runnable proceed = () -> {
+        welcome.addView(seal, new LinearLayout.LayoutParams(dp(216), dp(216)));
+        welcome.postDelayed(() -> {
             if (root == welcome && !isFinishing() && !isDestroyed()) showHome();
-        };
-        foreground.addView(button("Entrar", proceed));
-        welcome.postDelayed(proceed, WELCOME_DURATION_MS);
+        }, WELCOME_DURATION_MS);
     }
 
     private void showHome() {
@@ -161,13 +148,15 @@ public final class MainActivity extends Activity {
         identity.setGravity(Gravity.CENTER_VERTICAL);
         identity.setPadding(dp(18), dp(16), dp(18), dp(16));
         identity.setBackground(homeSurface(Color.rgb(43, 31, 39)));
+        LinearLayout gameBrand = new LinearLayout(this);
+        gameBrand.setOrientation(LinearLayout.VERTICAL);
+        gameBrand.setPadding(0, 0, dp(8), 0);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.stop_icon);
-        logo.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        identity.addView(logo, new LinearLayout.LayoutParams(dp(52), dp(52)));
-        TextView name = label("STOP", 36);
-        name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        identity.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        logo.setContentDescription("STOP");
+        gameBrand.addView(logo, new LinearLayout.LayoutParams(-1, dp(100)));
+        gameBrand.addView(label("Una letra para todos. ¿Cuántas palabras puedes encontrar?", 14));
+        identity.addView(gameBrand, new LinearLayout.LayoutParams(0, -2, 1));
         ImageView seal = new ImageView(this);
         seal.setImageResource(R.drawable.orbe_seal);
         seal.setContentDescription("Orbe Technology Company, by Vigabar®");
@@ -185,6 +174,7 @@ public final class MainActivity extends Activity {
                 .setMessage("Los demás jugadores perderán la conexión. Podrás recuperar la sala desde este móvil al volver a abrirla.")
                 .setPositiveButton("Detener", (dialog, selected) -> { stop(); showHome(); })
                 .setNegativeButton("Continuar jugando", null).show());
+        homeAction(content, "Salir", "Cerrar STOP", false, this::exitGame);
     }
 
     private GradientDrawable homeSurface(int color) {
@@ -419,6 +409,7 @@ public final class MainActivity extends Activity {
         root.addView(bar);
         bar.addView(button("Inicio", this::showHome));
         bar.addView(button("Guía", this::guide));
+        bar.addView(button("Salir", this::exitGame));
         browser = webView(this);
         WebSettings settings = browser.getSettings();
         settings.setUserAgentString(settings.getUserAgentString() + " OrbeSTOPAndroid");
@@ -530,14 +521,20 @@ public final class MainActivity extends Activity {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
+    private void exitGame() {
+        if (server != null && host || browser != null) {
+            new AlertDialog.Builder(this).setTitle("Salir de STOP")
+                .setMessage(server != null && host
+                    ? "Si sales, los demás jugadores perderán la conexión."
+                    : "¿Quieres cerrar el juego?")
+                .setPositiveButton("Salir", (dialog, which) -> finish())
+                .setNegativeButton("Seguir jugando", null).show();
+        } else finish();
+    }
+
     @Override public void onBackPressed() {
         if (browser != null) showHome();
-        else if (server != null && host) {
-            new AlertDialog.Builder(this).setTitle("Salir de STOP")
-                .setMessage("Si sales, los demás jugadores perderán la conexión.")
-                .setPositiveButton("Salir", (dialog, which) -> finish())
-                .setNegativeButton("Seguir", null).show();
-        } else super.onBackPressed();
+        else exitGame();
     }
 
     @Override protected void onDestroy() {

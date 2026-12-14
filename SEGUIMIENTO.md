@@ -35,6 +35,8 @@
 
 ## Decisiones para retomar
 
+- STOP 0.2.15 usa la señal roja como título principal de la portada, con el lema debajo. La bienvenida muestra solo el sello de Orbe durante cinco segundos y se cierra automáticamente. Ambas versiones incluyen un botón Salir.
+
 - STOP 0.2.14 incorpora los tres logos de Orbe: símbolo en la cabecera compacta, sello circular en el inicio web y Android y marca horizontal en información y recursos compartidos. STOP conserva su icono octogonal junto al nombre en la cabecera y como icono de la aplicación. El sello aparece durante 3,5 segundos al abrir la app y ofrece la opción de entrar antes.
 
 - STOP 0.2.13 añade la firma verde agua a la cabecera web y al inicio de Android. Las invitaciones nuevas incluyen la firma en el texto y en la vista previa pública. APK 0.2.13 compilado con el SDK 35 y verificado con el certificado original de STOP.
