@@ -35,6 +35,8 @@
 
 ## Decisiones para retomar
 
+- STOP 0.2.16 permite guardar, cargar y eliminar varias configuraciones favoritas con nombre. Se conservan en el dispositivo y se guardan por separado para Internet y red local. La favorita local de versiones anteriores sigue disponible.
+
 - STOP 0.2.15 usa la señal roja como título principal de la portada, con el lema debajo. La bienvenida muestra solo el sello de Orbe durante cinco segundos y se cierra automáticamente. Ambas versiones incluyen un botón Salir.
 
 - STOP 0.2.14 incorpora los tres logos de Orbe: símbolo en la cabecera compacta, sello circular en el inicio web y Android y marca horizontal en información y recursos compartidos. STOP conserva su icono octogonal junto al nombre en la cabecera y como icono de la aplicación. El sello aparece durante 3,5 segundos al abrir la app y ofrece la opción de entrar antes.

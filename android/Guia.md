@@ -20,7 +20,16 @@
 - Espera a que aparezca la letra y termine la cuenta atrás. Escribe una palabra por categoría. Las respuestas llegan al anfitrión mientras escribes y se conservan las recibidas antes del cierre.
 - El anfitrión puede pulsar **Volver a sortear** durante la cuenta atrás. Al empezar el turno la letra queda fijada.
 - **Entregar** bloquea tus respuestas. **¡STOP!** cierra la ronda para todos si completaste las categorías y la opción está activada.
-- Puedes guardar las categorías y el resto de ajustes como favoritos. En **Ajustes** puedes cambiar el tema, ampliar el texto o silenciar los avisos.
+- En **Ajustes** puedes cambiar el tema, ampliar el texto o silenciar los avisos.
+
+## Cómo usar las configuraciones favoritas
+
+1. Abre **Crear partida** y ajusta las categorías, la puntuación y las demás opciones. En Internet también se guarda si eliges **En directo** o **Con plazo**.
+2. Pulsa **Guardar como favorita**, escribe un nombre, por ejemplo «Foro con plazo», y pulsa **Guardar**. Puedes guardarla antes de crear la sala.
+3. La próxima vez, elige ese nombre en **Configuraciones favoritas**. Revisa los ajustes cargados y pulsa **Crear sala** cuando quieras empezar.
+4. Usa el mismo nombre para actualizar la favorita. Si quieres conservar la anterior, usa otro nombre. Para quitar una, selecciónala y pulsa **Eliminar favorita**.
+
+Las favoritas se guardan en el móvil. Al crear la partida aparecen las del tipo de conexión seleccionado.
 
 ## Corregir y publicar
 

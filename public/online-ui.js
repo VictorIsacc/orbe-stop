@@ -125,18 +125,36 @@ export function onlineInterface(ui, cloud = createCloud()) {
     const early = el('input', { type: 'checkbox', checked: true });
     const soleValidBonus = el('input', { type: 'checkbox', checked: false });
     const unique = number(10, 0, 100), duplicate = number(5, 0, 100), invalid = number(0, 0, 100);
+    const controls = { title, mode: kind, early, correction, unique, duplicate, invalid, soleValidBonus, scoring };
+    function config() {
+      const names = [...[...chosen].filter(([, control]) => control.checked).map(([item]) => item), ...other.value.split(',').map(value => value.trim()).filter(Boolean)];
+      if (!names.length || names.length > 21) {
+        notice('Selecciona entre 1 y 21 categorías.');
+        return null;
+      }
+      if (![...Object.values(controls), other].every(control => control.reportValidity())) return null;
+      return { title: title.value, mode: kind.value, categories: names, early: early.checked,
+        correction: correction.value, unique: +unique.value, duplicate: +duplicate.value, invalid: +invalid.value,
+        soleValidBonus: soleValidBonus.checked, scoring: scoring.value };
+    }
+    const favorites = ui.favoriteControls('online-favorites', config, saved => {
+      for (const [name, control] of Object.entries(controls)) {
+        if (control.type === 'checkbox') control.checked = !!saved[name];
+        else control.value = saved[name];
+      }
+      for (const [item, control] of chosen) control.checked = saved.categories.includes(item);
+      other.value = saved.categories.filter(item => !chosen.has(item)).join(',');
+    });
     show('Crear partida en línea', '', el('form', { className: 'panel', onsubmit: event => {
       event.preventDefault();
-      const names = [...[...chosen].filter(([, control]) => control.checked).map(([item]) => item), ...other.value.split(',').map(value => value.trim()).filter(Boolean)];
-      if (!names.length || names.length > 21) return notice('Selecciona entre 1 y 21 categorías.');
+      const values = config();
+      if (!values) return;
       let code;
       void act(async () => {
-        code = await cloud.createRoom({ title: title.value, name: name.value, mode: kind.value, categories: names,
-          league: leagueCode, early: early.checked, correction: correction.value, unique: +unique.value, duplicate: +duplicate.value,
-          invalid: +invalid.value, soleValidBonus: soleValidBonus.checked, scoring: scoring.value });
+        code = await cloud.createRoom({ ...values, name: name.value, league: leagueCode });
         write('online-alias', name.value); write('online-room', code);
       }, () => refresh(code));
-    } }, fields(field('Nombre de la partida', title), field('Tu nombre', name), field('Modalidad', kind),
+    } }, favorites, fields(field('Nombre de la partida', title), field('Tu nombre', name), field('Modalidad', kind),
       field('Corrección', correction), field('Puntuación', scoring), field('Única (clásica)', unique),
       field('Repetida (clásica)', duplicate), field('Incorrecta o vacía (clásica)', invalid)),
     field('STOP anticipado en directo', early), field('Extra si solo hay una respuesta válida (clásica)', soleValidBonus),

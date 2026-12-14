@@ -2,7 +2,7 @@ import { alphabet, categories, defaults, displayLetter, rouletteLetter } from '.
 import { read, transport, write } from './transport.js?v=0.2.11';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
-import { onlineInterface } from './online-ui.js?v=0.2.13';
+import { onlineInterface } from './online-ui.js?v=0.2.16';
 import { invitationCredit, whatsappURL } from './cloud.js?v=0.2.13';
 import { playCountdown, playDelivery } from './sounds.js';
 import { localInvitationTarget, localShareLink } from './lan-invite.js';
@@ -12,6 +12,8 @@ const main = $('main');
 const dialog = $('dialog');
 const brandAlt = 'Orbe Technology Company, by Vigabar®';
 const brandLogo = './assets/orbe-wordmark.webp';
+const appVersion = '0.2.16';
+const releaseDate = '14 de diciembre de 2026';
 const welcomeDuration = 5000;
 const prefs = { theme: 'auto', zoom: '100', sound: true, ...read('prefs', {}) };
 const params = new URL(location.href).searchParams;
@@ -109,6 +111,54 @@ function modal(title, ...items) {
   if (!dialog.open) dialog.showModal();
 }
 const close = () => button('Cerrar', () => dialog.close(), true);
+function favoriteControls(key, capture, apply, previous) {
+  const saved = read(key, null);
+  let favorites = Array.isArray(saved) ? saved : previous ? [{ name: 'Favorita anterior', config: previous }] : [];
+  const picker = select([], '');
+  const remove = button('Eliminar favorita', () => {
+    const selected = Number(picker.value);
+    confirmAction('Eliminar favorita', 'Se quitará «' + favorites[selected].name + '» de tus favoritas.', () => {
+      persist(favorites.filter((_, index) => index !== selected));
+    });
+  }, true);
+  function show(selected = '') {
+    picker.replaceChildren(el('option', { value: '' }, 'Elige una configuración guardada'),
+      ...favorites.map((item, index) => el('option', { value: String(index) }, item.name)));
+    picker.value = selected;
+    remove.disabled = selected === '';
+  }
+  function persist(next, selected = '') {
+    if (!write(key, next)) return notice('No se pudo guardar el cambio en este dispositivo.');
+    favorites = next;
+    show(selected);
+    return true;
+  }
+  picker.addEventListener('change', () => {
+    remove.disabled = picker.value === '';
+    if (picker.value !== '') apply(favorites[Number(picker.value)].config);
+  });
+  show();
+  return el('div', {}, field('Configuraciones favoritas', picker), bar(button('Guardar como favorita', () => {
+    const config = capture();
+    if (!config) return;
+    const name = box(picker.value === '' ? '' : favorites[Number(picker.value)].name,
+      { required: true, maxLength: 40, placeholder: 'Por ejemplo, Foro con plazo' });
+    modal('Guardar configuración favorita', el('form', { onsubmit: event => {
+      event.preventDefault();
+      const label = name.value.trim();
+      if (!label) return notice('Escribe un nombre para la favorita.');
+      const index = favorites.findIndex(item => item.name.toLocaleLowerCase('es-ES') === label.toLocaleLowerCase('es-ES'));
+      const next = [...favorites];
+      const position = index < 0 ? next.length : index;
+      next[position] = { name: label, config };
+      if (persist(next, String(position))) {
+        dialog.close();
+        notice('Configuración favorita guardada.');
+      }
+    } }, field('Nombre de la favorita', name), text('Si ya existe una favorita con este nombre, se actualizará.'),
+    bar(el('button', { type: 'submit' }, 'Guardar'), close())));
+  }, true), remove));
+}
 function confirmAction(title, detail, action) {
   modal(title, text(detail), bar(button(title, () => { dialog.close(); void action(); }), close()));
 }
@@ -150,8 +200,10 @@ function menu() {
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
     !android && button('Descargar APK para Android', downloadAndroid),
-    button('Información de la aplicación', () => page('STOP', '', panel(el('img', { className: 'orbe-wordmark', src: brandLogo, alt: brandAlt }), text('Versión 0.2.15'),
-      text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
+    button('Información de la aplicación', () => page('STOP', '', panel(el('img', { className: 'orbe-wordmark', src: brandLogo, alt: brandAlt }), text('Versión ' + appVersion),
+      text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true)),
+    !android && el('p', { className: 'hint' }, 'PWA actualizada el ' + releaseDate +
+      '. Si usas la app de Android, descarga e instala el APK ' + appVersion + ' para actualizarla.')));
 }
 function instructions() {
   const section = (title, ...paragraphs) => panel(el('h2', {}, title), paragraphs.map(text));
@@ -164,8 +216,14 @@ function instructions() {
       'Los invitados conectados a la misma red abren el QR o la dirección local en su navegador. Si estáis sin Internet, usad el QR o la dirección directa de la sala. Mantened la app o el servidor del anfitrión abierto durante la partida.',
       'En «Practicar en solitario» puedes jugar y corregir tus propias respuestas.'),
     section('Prepara la partida',
-      'Al crear la sala elige la duración de los turnos, las categorías y el sistema de puntuación. En red local también puedes elegir el número de rondas y las letras permitidas. Las categorías locales pueden personalizarse y guardarse como favoritas.',
+      'Al crear la sala elige las categorías y el sistema de puntuación. En red local también puedes elegir el número de rondas, el tiempo y las letras permitidas.',
       'En Ajustes puedes cambiar el tema, ampliar el texto y activar o silenciar los avisos.'),
+    section('Cómo usar las configuraciones favoritas',
+      '1. Abre «Crear partida» y elige las categorías, la puntuación y los demás ajustes. Si juegas por Internet, también se guarda si has elegido «En directo» o «Con plazo».',
+      '2. Pulsa «Guardar como favorita», escribe un nombre, como «Foro con plazo», y pulsa «Guardar». Puedes hacerlo antes de crear la sala.',
+      '3. Al preparar otra partida, elige ese nombre en «Configuraciones favoritas». Se rellenará el formulario y podrás revisar o cambiar los ajustes antes de pulsar «Crear sala».',
+      '4. Guarda con el mismo nombre para actualizar esa favorita, o con otro nombre para conservar las dos. Para quitar una, selecciónala y pulsa «Eliminar favorita».',
+      'Las favoritas se guardan en la app o el perfil del navegador que uses. En «Crear partida» verás las del tipo de conexión seleccionado.'),
     section('Juega una ronda',
       'Espera a que termine el sorteo y la cuenta atrás. El anfitrión puede volver a sortear la letra antes de que empiece la ronda en directo.',
       'Escribe una palabra por categoría. Pulsa Intro para pasar a la casilla siguiente. El cronómetro sigue visible mientras bajas por el formulario.',
@@ -183,8 +241,8 @@ function instructions() {
     bar(back()));
 }
 function downloadAndroid() {
-  const file = 'https://victorisacc.github.io/orbe-stop/descargas/STOP-Android.apk?v=0.2.15';
-  page('STOP para Android', 'Instalador firmado · 0.2.15',
+  const file = 'https://victorisacc.github.io/orbe-stop/descargas/STOP-Android.apk?v=' + appVersion;
+  page('STOP para Android', 'Instalador firmado · ' + appVersion,
     panel(el('h2', {}, 'Instalar el APK'), el('ol', {},
       el('li', {}, 'Descarga el archivo desde esta página y ábrelo en el móvil Android.'),
       el('li', {}, 'Si Android lo solicita, abre Ajustes y activa «Permitir desde esta fuente» para el navegador o gestor desde el que abriste el archivo. Vuelve al instalador y confirma.'),
@@ -212,7 +270,8 @@ async function localMenu() {
   }
 }
 function createForm(selected) {
-  const favorite = { ...defaults, ...read('favorite', {}) };
+  const previous = read('local-favorites', null) === null ? read('favorite', null) : null;
+  const favorite = { ...defaults, ...previous };
   const names = [...favorite.categories];
   const alias = box(read('alias', ''), { required: true, maxLength: 24 });
   const title = box(selected === 'solo' ? 'Práctica STOP' : favorite.title, { required: true, maxLength: 40 });
@@ -249,6 +308,25 @@ function createForm(selected) {
       repeat: repeat.checked, early: early.checked, hostPlays: selected === 'solo' || hostPlays.checked, correction: correction.value,
       scoring: scoring.value, categories: names.map(name => name.trim()).filter(Boolean) };
   }
+  const controls = { title, max, rounds, seconds, letters, unique, duplicate, invalid, soleValidBonus, repeat, early, hostPlays, correction, scoring };
+  const favorites = favoriteControls('local-favorites', () => {
+    const values = config();
+    if (!values.categories.length || !values.letters.length) {
+      notice('Selecciona al menos una categoría y una letra.');
+      return null;
+    }
+    return [...Object.values(controls), excluded, ...list.querySelectorAll('input')].every(control => control.reportValidity())
+      ? values : null;
+  }, saved => {
+    const values = { ...defaults, ...saved };
+    for (const [name, control] of Object.entries(controls)) {
+      if (control.type === 'checkbox') control.checked = !!values[name];
+      else control.value = values[name];
+    }
+    excluded.value = '';
+    names.splice(0, names.length, ...values.categories);
+    draw();
+  }, previous);
   draw();
   const submit = el('button', { type: 'submit' }, selected === 'solo' ? 'Empezar práctica' : 'Crear sala');
   const form = el('form', { className: 'panel', onsubmit: async event => {
@@ -261,7 +339,7 @@ function createForm(selected) {
       if (selected === 'solo') await command('start');
     } catch (error) { notice(error.message); }
     finally { submit.disabled = false; }
-  } }, fields(field('Tu nombre', alias), field('Nombre de la partida', title), selected !== 'solo' && field('Máximo de jugadores', max),
+  } }, favorites, fields(field('Tu nombre', alias), field('Nombre de la partida', title), selected !== 'solo' && field('Máximo de jugadores', max),
     field('Rondas', rounds), field('Segundos por ronda', seconds), field('Letras permitidas', letters), field('Letras excluidas', excluded),
     field('Corrección', correction), field('Puntuación', scoring), field('Puntos por única (clásica)', unique),
     field('Puntos por repetida (clásica)', duplicate), field('Puntos por vacía o incorrecta (clásica)', invalid)),
@@ -269,8 +347,7 @@ function createForm(selected) {
     selected !== 'solo' && field('Extra si solo hay una respuesta válida (clásica)', soleValidBonus),
     selected !== 'solo' && field('El anfitrión también juega', hostPlays)), el('h2', {}, 'Categorías'), list,
   fields(field('Categorías disponibles', available)), bar(button('Añadir categoría', () => { if (!names.includes(available.value)) add(available.value); }, true),
-    button('Crear categoría', () => add(''), true),
-    button('Guardar como favorita', () => { if (names.length && form.reportValidity()) { write('favorite', config()); notice('Configuración favorita guardada.'); } }, true)),
+    button('Crear categoría', () => add(''), true)),
   el('p', { className: 'hint' }, selected === 'local' ? 'Sala privada por código.' : 'Las respuestas se revisan al final de cada ronda.'), bar(submit, back()));
   page(selected === 'solo' ? 'Practicar en solitario' : 'Crear partida', '', form);
 }
@@ -787,7 +864,7 @@ function resultButtons(item) {
 const onlineGame = onlineInterface({ el, button, panel, bar, fields, field, box, select, number, text, page: onlinePage,
   back, notice, copy, read, write, ranking, modal, dialog, resultButtons, answerKey, deliveryNotice, countdownWarning,
   lookupLink, editAnswer, syncLatest, syncPublished, syncReviewRequests, syncRoundGate, stopAnnouncement, pointsLabel, confirmAction,
-  isOnlinePage: () => screen === 'online' });
+  favoriteControls, isOnlinePage: () => screen === 'online' });
 function openOnline() { onlineGame.menu(); }
 function resultsView() {
   const finished = state.phase === 'finished', result = state.results.at(-1), item = record();
