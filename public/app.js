@@ -10,8 +10,9 @@ import { localInvitationTarget, localShareLink } from './lan-invite.js';
 const $ = id => document.getElementById(id);
 const main = $('main');
 const dialog = $('dialog');
-const company = 'Orbe Technology Company';
-const signature = 'By Vigabar';
+const brandAlt = 'Orbe Technology Company, by Vigabar®';
+const brandLogo = './assets/orbe-wordmark.webp';
+const welcomeDuration = 3500;
 const prefs = { theme: 'auto', zoom: '100', sound: true, ...read('prefs', {}) };
 const params = new URL(location.href).searchParams;
 const invitation = params.get('sala') || '';
@@ -70,7 +71,7 @@ function deliveryNotice(names) {
 }
 function stopAnnouncement(name) {
   const signal = el('dialog', { className: 'stop-overlay', oncancel: event => event.preventDefault() },
-    el('div', { role: 'status' }, el('p', { className: 'stop-caption' }, company + ' · ' + signature),
+    el('div', { role: 'status' }, el('img', { className: 'orbe-wordmark', src: brandLogo, alt: brandAlt }),
       el('strong', { className: 'stop-octagon', 'aria-hidden': 'true' }, el('span', {}, 'STOP')),
       el('h2', {}, '¡Ronda finalizada!'), text(name + ' ha pulsado STOP'),
       el('p', { className: 'stop-caption' }, 'Preparando la corrección…')));
@@ -139,9 +140,8 @@ function menu() {
   screen = 'menu'; rendered = '';
   const card = (title, detail, action) => el('article', { className: 'card' }, el('h2', {}, title), text(detail), button(title, action));
   main.replaceChildren(el('section', { className: 'hero' },
-    el('div', {}, el('h1', {}, 'STOP'), el('p', { className: 'company' }, company),
-      el('p', { className: 'signature' }, signature), text('Una letra para todos. ¿Cuántas palabras puedes encontrar?')),
-    el('img', { src: './assets/logo.svg', alt: '' })),
+    el('div', {}, el('h1', {}, 'STOP'), text('Una letra para todos. ¿Cuántas palabras puedes encontrar?')),
+    el('img', { className: 'orbe-seal', src: './assets/orbe-seal.webp', alt: brandAlt })),
   el('div', { className: 'grid' },
     card('Jugar en red local', 'Crea una sala o únete desde la misma wifi.', localMenu),
     card('Jugar por Internet', 'Partidas en directo, con plazo y ligas.', openOnline),
@@ -149,7 +149,7 @@ function menu() {
   panel(bar(session && state && button('Volver a la partida', showRoom), button('Historial de partidas', historyView, true), button('Estadísticas', stats, true),
     button('Configuración', preferences, true), button('Instrucciones del juego', instructions, true),
     !android && button('Descargar APK para Android', downloadAndroid),
-    button('Información de la aplicación', () => page('STOP', company, panel(el('p', {}, el('em', {}, signature)), text('Versión 0.2.13'),
+    button('Información de la aplicación', () => page('STOP', '', panel(el('img', { className: 'orbe-wordmark', src: brandLogo, alt: brandAlt }), text('Versión 0.2.14'),
       text('Juego de palabras en español. La práctica y el historial se guardan en este navegador. En red wifi se comparte el alias que indiques.')), bar(back())), true))));
 }
 function instructions() {
@@ -182,8 +182,8 @@ function instructions() {
     bar(back()));
 }
 function downloadAndroid() {
-  const file = 'https://victorisacc.github.io/orbe-stop/descargas/STOP-Android.apk';
-  page('STOP para Android', 'Instalador firmado · 0.2.12',
+  const file = 'https://victorisacc.github.io/orbe-stop/descargas/STOP-Android.apk?v=0.2.14';
+  page('STOP para Android', 'Instalador firmado · 0.2.14',
     panel(el('h2', {}, 'Instalar el APK'), el('ol', {},
       el('li', {}, 'Descarga el archivo desde esta página y ábrelo en el móvil Android.'),
       el('li', {}, 'Si Android lo solicita, abre Ajustes y activa «Permitir desde esta fuente» para el navegador o gestor desde el que abriste el archivo. Vuelve al instalador y confirma.'),
@@ -746,7 +746,16 @@ async function shareImage(item) {
   context.fillStyle = '#14191f'; context.fillRect(0, 0, canvas.width, canvas.height);
   context.fillStyle = '#b4232a'; context.fillRect(0, 0, width, 105);
   context.fillStyle = '#ffffff'; context.font = 'bold 42px sans-serif'; context.fillText('STOP', 38, 51);
-  context.font = '22px sans-serif'; context.fillText(company + ' · ' + signature, 40, 82);
+  const logo = new Image();
+  logo.src = brandLogo;
+  try {
+    await logo.decode();
+    const height = 80;
+    const logoWidth = height * logo.naturalWidth / logo.naturalHeight;
+    context.drawImage(logo, width - logoWidth - 38, 12, logoWidth, height);
+  } catch {
+    context.font = '22px sans-serif'; context.fillText(brandAlt, 40, 82);
+  }
   context.font = 'bold 30px sans-serif'; context.fillText(item.title, 38, 147, width - 76);
   context.font = '23px sans-serif';
   rows.forEach((row, index) => {
@@ -843,3 +852,17 @@ if (location.hash.startsWith('#wifi=')) {
 else if (practiceEntry) createForm('solo');
 else if (hostEntry) createForm('local');
 else menu();
+
+if (!android) {
+  let showWelcome = true;
+  try {
+    showWelcome = !sessionStorage.getItem('orbe-stop:welcome');
+    sessionStorage.setItem('orbe-stop:welcome', 'seen');
+  } catch { /* The game can run without browser storage. */ }
+  if (showWelcome) {
+    const welcome = $('welcome');
+    welcome.showModal();
+    const dismiss = setTimeout(() => welcome.close(), welcomeDuration);
+    welcome.addEventListener('close', () => clearTimeout(dismiss), { once: true });
+  }
+}

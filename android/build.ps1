@@ -36,6 +36,7 @@ Copy-Item -LiteralPath (Join-Path $root 'public') -Destination (Join-Path $asset
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engine') -Destination (Join-Path $assets 'engine') -Recurse
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Guia.md') -Destination (Join-Path $guide 'Guia.md')
 Copy-Item -LiteralPath (Join-Path $root 'public\assets\icon-192.png') -Destination (Join-Path $icons 'stop_icon.png')
+Copy-Item -LiteralPath (Join-Path $root 'public\assets\orbe-seal.webp') -Destination (Join-Path $icons 'orbe_seal.webp')
 Run-Tool (Get-Command node).Source (Join-Path $PSScriptRoot 'render-guide.mjs') (Join-Path $guide 'Guia.html')
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($assets, (Join-Path $raw 'stop_payload.zip'))

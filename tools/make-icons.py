@@ -6,7 +6,6 @@ from PIL import Image, ImageDraw, ImageFont
 ASSETS = Path(__file__).resolve().parents[1] / "public" / "assets"
 FONTS = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
 CREAM = "#fff1d4"
-GOLD = "#ffe1a0"
 
 def font(name, size):
     return ImageFont.truetype(str(FONTS / name), size)
@@ -20,9 +19,7 @@ def shield():
                   (698, 960), (326, 960), (64, 698), (64, 326)],
                  fill="#c3342e", outline=CREAM, width=21)
     draw.rounded_rectangle((318, 321, 706, 334), 6, fill=CREAM)
-    draw.text((512, 485), "STOP", font=font("arialbd.ttf", 240), fill="#fff8eb", anchor="mm")
-    draw.text((512, 664), "Orbe Technology Company", font=font("arialbd.ttf", 47), fill=GOLD, anchor="mm")
-    draw.text((512, 730), "By Vigabar", font=font("ariali.ttf", 47), fill=CREAM, anchor="mm")
+    draw.text((512, 516), "STOP", font=font("arialbd.ttf", 240), fill="#fff8eb", anchor="mm")
     return image
 
 art = shield()
@@ -40,6 +37,7 @@ draw.rounded_rectangle((42, 42, 1158, 588), 34, outline="#4f5b62", width=3)
 icon = art.resize((374, 374), Image.Resampling.LANCZOS)
 image.paste(icon, (712, 128), icon)
 draw.text((114, 180), "STOP", font=font("arialbd.ttf", 144), fill="#fff8eb")
-draw.text((118, 347), "Orbe Technology Company", font=font("arialbd.ttf", 38), fill=GOLD)
-draw.text((118, 404), "By Vigabar", font=font("ariali.ttf", 31), fill=CREAM)
+brand = Image.open(ASSETS / "orbe-wordmark.webp").convert("RGBA")
+brand.thumbnail((480, 190), Image.Resampling.LANCZOS)
+image.paste(brand, (111, 345), brand)
 image.save(ASSETS / "share.png")

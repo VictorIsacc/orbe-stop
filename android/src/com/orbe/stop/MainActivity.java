@@ -30,6 +30,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -51,6 +52,7 @@ import org.json.JSONObject;
 import org.json.JSONTokener;
 
 public final class MainActivity extends Activity {
+    private static final long WELCOME_DURATION_MS = 3500;
     private static final String ENGINE = "https://orbe-stop-engine.invalid";
     private static final String ENGINE_PAGE = ENGINE + "/android/engine/index.html";
     private static final String HOME = LocalServer.url(LocalServer.LOOPBACK);
@@ -84,7 +86,8 @@ public final class MainActivity extends Activity {
             root.addView(button("Cerrar", this::finish));
             return;
         }
-        showHome();
+        if (state == null) showWelcome();
+        else showHome();
     }
 
     private void root() {
@@ -118,6 +121,32 @@ public final class MainActivity extends Activity {
         return view;
     }
 
+    private void showWelcome() {
+        root();
+        LinearLayout welcome = root;
+        welcome.setBackgroundColor(Color.rgb(20, 25, 31));
+        FrameLayout artwork = new FrameLayout(this);
+        welcome.addView(artwork, new LinearLayout.LayoutParams(-1, -1));
+        ImageView sign = new ImageView(this);
+        sign.setImageResource(R.drawable.stop_icon);
+        sign.setAlpha(.27f);
+        sign.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        artwork.addView(sign, new FrameLayout.LayoutParams(dp(300), dp(300), Gravity.CENTER));
+        LinearLayout foreground = new LinearLayout(this);
+        foreground.setOrientation(LinearLayout.VERTICAL);
+        foreground.setGravity(Gravity.CENTER);
+        artwork.addView(foreground, new FrameLayout.LayoutParams(-1, -1));
+        ImageView seal = new ImageView(this);
+        seal.setImageResource(R.drawable.orbe_seal);
+        seal.setContentDescription("Orbe Technology Company, by Vigabar®");
+        foreground.addView(seal, new LinearLayout.LayoutParams(dp(216), dp(216)));
+        Runnable proceed = () -> {
+            if (root == welcome && !isFinishing() && !isDestroyed()) showHome();
+        };
+        foreground.addView(button("Entrar", proceed));
+        welcome.postDelayed(proceed, WELCOME_DURATION_MS);
+    }
+
     private void showHome() {
         root();
         root.setBackgroundColor(Color.rgb(20, 25, 31));
@@ -135,23 +164,14 @@ public final class MainActivity extends Activity {
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.stop_icon);
         logo.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        identity.addView(logo, new LinearLayout.LayoutParams(dp(82), dp(82)));
-        LinearLayout brand = new LinearLayout(this);
-        brand.setOrientation(LinearLayout.VERTICAL);
-        brand.setPadding(dp(10), 0, 0, 0);
+        identity.addView(logo, new LinearLayout.LayoutParams(dp(52), dp(52)));
         TextView name = label("STOP", 36);
         name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        brand.addView(name);
-        TextView company = label("Orbe Technology Company", 15);
-        company.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        company.setPadding(dp(6), 0, dp(6), 0);
-        brand.addView(company);
-        TextView signature = label("By Vigabar", 15);
-        signature.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
-        signature.setTextColor(0xFF99DFD0);
-        signature.setPadding(dp(6), dp(3), dp(6), 0);
-        brand.addView(signature);
-        identity.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        identity.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView seal = new ImageView(this);
+        seal.setImageResource(R.drawable.orbe_seal);
+        seal.setContentDescription("Orbe Technology Company, by Vigabar®");
+        identity.addView(seal, new LinearLayout.LayoutParams(dp(92), dp(92)));
         content.addView(identity, new LinearLayout.LayoutParams(-1, -2));
 
         homeAction(content, server != null && host ? "Volver a la sala de este móvil" : "Crear partida en este móvil",
