@@ -35,6 +35,8 @@
 
 ## Decisiones para retomar
 
+- STOP 0.2.17 incorpora la preparación para cada ronda, recordatorios del anfitrión y avisos de invitados preparados. Los avisos del sistema requieren permiso y que STOP siga conectado. Las partidas por Internet requieren publicar las reglas 0.2.17 para usar estas opciones. El anfitrión puede eliminar salas desde «Salas recientes». Cualquier jugador puede quitar una entrada de su lista.
+
 - STOP 0.2.16 permite guardar, cargar y eliminar varias configuraciones favoritas con nombre. Se conservan en el dispositivo y se guardan por separado para Internet y red local. La favorita local de versiones anteriores sigue disponible.
 
 - STOP 0.2.15 usa la señal roja como título principal de la portada, con el lema debajo. La bienvenida muestra solo el sello de Orbe durante cinco segundos y se cierra automáticamente. Ambas versiones incluyen un botón Salir.

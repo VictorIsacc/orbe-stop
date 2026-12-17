@@ -31,6 +31,12 @@
 
 Las favoritas se guardan en el móvil. Al crear la partida aparecen las del tipo de conexión seleccionado.
 
+## Preparación y recordatorios
+
+- Antes de cada ronda, el invitado puede marcar **Estoy preparado** y pulsar **Avisar al anfitrión**. El anfitrión ve los estados y recibe un aviso sonoro si tiene el sonido activado.
+- El anfitrión puede pulsar **Recordar que quedan rondas** para avisar a los jugadores.
+- Usa **Activar notificaciones** y concede el permiso de Android para ver también los avisos en la barra del sistema. Mantén STOP abierto y conectado a la sala para recibirlos.
+
 ## Corregir y publicar
 
 1. Al terminar la ronda, el anfitrión ve la tabla de corrección. Por defecto, una válida única vale **10**, una repetida vale **5** y una vacía o incorrecta vale **0**.

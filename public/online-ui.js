@@ -1,4 +1,4 @@
-import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js?v=0.2.13';
+import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js?v=0.2.17';
 import { alphabet, categories, correctionData, defaults, displayLetter, rouletteLetter, score } from './game.js?v=0.2.8';
 
 const personalDrawLength = 1400;
@@ -11,6 +11,10 @@ export function onlineInterface(ui, cloud = createCloud()) {
   let roomViewKey, personalDraw, redrawUntil = 0;
   const alias = () => box(read('online-alias', ''), { required: true, maxLength: 24 });
   const whose = () => state.meta.host === state.uid;
+  const upcoming = () => String(Number(state.current || 0) + 1).padStart(2, '0');
+  const waiting = () => (!state.current || state.published) && Number(upcoming()) <= 28;
+  const playerReady = uid => !state.current ? !!state.members[uid]?.ready
+    : !!state.coordination?.readiness?.[upcoming()]?.[uid];
   const inviteAddress = () => read('online-public-pwa', '') || undefined;
   const closed = () => state.round && (state.earlyReview || state.stops[state.current] || Date.now() >= state.round.ends);
   const started = () => state.round && Date.now() >= state.round.starts;
@@ -43,15 +47,18 @@ export function onlineInterface(ui, cloud = createCloud()) {
     void act(() => {}, () => refresh(code, true));
   }
   function followRounds() {
-    if (state.meta.mode !== 'live' || roundsFeed?.code === state.code || !cloud.watchStops) return;
+    if (state.meta.mode !== 'live' && !state.canCoordinate || !cloud.watchStops) return;
+    if (roundsFeed?.code === state.code && roundsFeed.coordination === state.canCoordinate) return;
     clearTimeout(roundsRetry);
     roundsFeed?.controller.abort();
     const code = state.code;
     const controller = new AbortController();
-    roundsFeed = { code, controller };
+    roundsFeed = { code, controller, coordination: state.canCoordinate };
     const refreshRoom = () => refreshFromRoundFeed(code);
-    const streams = [cloud.watchStops(code, refreshRoom, controller.signal)];
+    const streams = [];
+    if (state.meta.mode === 'live') streams.push(cloud.watchStops(code, refreshRoom, controller.signal));
     if (!whose()) streams.push(cloud.watchRounds(code, refreshRoom, controller.signal));
+    if (state.canCoordinate) streams.push(cloud.watchCoordination(code, refreshRoom, controller.signal));
     void Promise.race(streams).catch(() => {})
       .finally(() => {
         if (roundsFeed?.controller !== controller) return;
@@ -97,8 +104,32 @@ export function onlineInterface(ui, cloud = createCloud()) {
   function roomList() {
     const rooms = read('online-recent-rooms', []) || [];
     if (!rooms.length) return null;
-    return panel(el('h2', {}, 'Salas recientes'), el('ul', {}, rooms.map(room =>
-      el('li', {}, button(room.title + ' · ' + room.code.slice(0, 6), () => act(() => {}, () => refresh(room.code)), true)))));
+    return panel(el('h2', {}, 'Salas recientes'), el('ul', {}, rooms.map(room => el('li', {}, bar(
+      button(room.title + ' · ' + room.code.slice(0, 6), () => act(() => {}, () => refresh(room.code)), true),
+      room.host !== false && button('Eliminar sala', () => inspectRecentRoom(room.code), true, { 'aria-label': 'Eliminar sala ' + room.title }),
+      button('Quitar de recientes', () => forgetRecentRoom(room.code, 'Sala quitada de recientes.'), true,
+        { 'aria-label': 'Quitar ' + room.title + ' de recientes' }))))));
+  }
+  function forgetRecentRoom(code, message) {
+    const recent = (read('online-recent-rooms', []) || []).filter(item => item.code !== code);
+    write('online-recent-rooms', recent);
+    if (read('online-room', '') === code) write('online-room', recent[0]?.code || '');
+    menu();
+    notice(message);
+  }
+  async function inspectRecentRoom(code) {
+    await act(async () => {
+      try {
+        const active = await cloud.roomOwner(code);
+        if (!active.meta || active.uid !== active.meta.host) {
+          notice('Solo el anfitrión original puede borrar la sala. Puedes quitarla de recientes.');
+        } else if (!active.management) notice('Publica las reglas de Firebase para poder eliminar esta sala.');
+        else deleteOnlineRoom(active);
+      } catch (error) {
+        if (![401, 403, 404].includes(error.status)) throw error;
+        notice('La sala ya no está disponible para esta sesión. Puedes quitarla de recientes.');
+      }
+    }, () => {});
   }
   function setPublicPage() {
     const input = box(inviteAddress() || '', { type: 'url', placeholder: 'https://usuario.github.io/orbe-stop/' });
@@ -183,13 +214,18 @@ export function onlineInterface(ui, cloud = createCloud()) {
     const next = await cloud.room(code);
     if (!isOnlinePage()) return;
     state = next;
+    if (next.canCoordinate && previous?.code === code) {
+      const key = upcoming();
+      const alerts = state => ({ reminder: state.coordination.reminder, readySignals: state.coordination.signals?.[key] });
+      ui.receiveRoomAlerts(whose(), alerts(previous), alerts(next), id => next.members[id]?.name);
+    }
     if (previous?.code !== code || previous.current !== next.current) redrawUntil = 0;
     else if (previous.round?.letter && next.round?.letter && previous.round.letter !== next.round.letter) {
       redrawUntil = Math.min(next.round.starts, Date.now() + 900);
     }
     if (!background || previous?.code !== code) {
       const recent = read('online-recent-rooms', []) || [];
-      write('online-recent-rooms', [{ code, title: next.meta.title }, ...recent.filter(item => item.code !== code)].slice(0, 20));
+      write('online-recent-rooms', [{ code, title: next.meta.title, host: next.meta.host === next.uid }, ...recent.filter(item => item.code !== code)].slice(0, 20));
       write('online-room', code);
     }
     const stoppedBy = next.stops[next.current];
@@ -303,19 +339,19 @@ export function onlineInterface(ui, cloud = createCloud()) {
   function renderRoom(force = false) {
     const revisions = state.published ? state.results.map(result => result.revision || 0).join(',') : '';
     const key = [state.code, state.current, state.published, !!closed(), state.attempt != null, !!state.round?.letter, !!state.own?.final,
-      !!review, state.members[state.uid]?.ready, revisions, state.canRevise, state.management, state.canRequest].join('|');
-    if (!force && roomViewKey === key) { updateRoundStatus(); syncRoomResults(); return; }
+      !!review, state.members[state.uid]?.ready, revisions, state.canRevise, state.management, state.canRequest, state.canCoordinate].join('|');
+    if (!force && roomViewKey === key) { updateRoundStatus(); syncRoomResults(); syncCoordination(); return; }
     roomViewKey = key;
     clearViewTimers();
     const meeting = state.meta.mode === 'deferred' ? 'Partida con plazo' : 'Partida en directo';
     const roster = el('ul', { id: 'online-members' });
     const invitation = invited('invitación', inviteMessage(state.code, 'en-linea', inviteAddress()));
     const actions = [button('Actualizar', () => act(() => {}), true), button('Jugar por Internet', menu, true), back()];
-    if (whose() && state.management) actions.unshift(button('Eliminar sala', deleteOnlineRoom, true));
+    if (whose() && state.management) actions.unshift(button('Eliminar sala', () => deleteOnlineRoom(), true));
     const panels = [];
     if (!state.current) {
       panels.push(panel(el('h2', {}, 'Jugadores'), roster, invitation,
-        !whose() && button('Estoy preparado', () => act(() => cloud.ready(state.code, true)))));
+        !whose() && !state.canCoordinate && button('Estoy preparado', () => act(() => cloud.ready(state.code, true)))));
     } else if (state.published) {
       const result = state.results.at(-1);
       panels.push(panel(el('h2', {}, 'Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter)),
@@ -340,6 +376,8 @@ export function onlineInterface(ui, cloud = createCloud()) {
         }, () => renderRoom(true)), false, { id: 'online-review-now', hidden: true })));
     }
     if (whose() && (!state.current || state.published)) panels.push(panel(el('h2', {}, 'Siguiente ronda'), scheduleForm()));
+    if (state.canCoordinate) panels.push(panel(el('div', { id: 'online-coordination' })));
+    else if (whose()) panels.push(panel(text('Publica las reglas de Firebase de STOP 0.2.17 para activar los avisos y la preparación entre rondas.')));
     if (whose() && state.meta.mode === 'deferred' && !state.enhanced) {
       panels.push(panel(text('Si Firebase impide abrir la ronda, comprueba que estén publicadas las reglas con turnos individuales.')));
     }
@@ -362,18 +400,34 @@ export function onlineInterface(ui, cloud = createCloud()) {
     if (state.current && !state.published && !closed()) ticker = setInterval(updateRoundStatus, 125);
     updateRoundStatus();
     syncRoomResults();
+    syncCoordination();
   }
-  function deleteOnlineRoom() {
-    const active = state;
+  function syncCoordination() {
+    const output = document.getElementById('online-coordination');
+    if (!output) return;
+    const ready = playerReady(state.uid);
+    const players = Object.entries(state.members).filter(([id]) => id !== state.meta.host)
+      .map(([id, member]) => member.name + (playerReady(id) ? ' · Preparado' : ' · Pendiente'));
+    const signature = JSON.stringify([upcoming(), waiting(), ready, players]);
+    if (output.dataset.signature === signature) return;
+    output.dataset.signature = signature;
+    const send = () => act(() => cloud.roomAlert(state, upcoming()), async () => {
+      await refresh(); notice('Aviso enviado.');
+    });
+    output.replaceChildren(el('h2', {}, waiting() ? 'Preparación · Ronda ' + Number(upcoming()) : 'Avisos de la sala'),
+      ...(waiting() ? [el('ul', {}, players.map(player => el('li', {}, player)))] : []),
+      bar(!whose() && waiting() && button(ready ? 'Marcar como no preparado' : 'Estoy preparado',
+        () => act(() => cloud.ready(state.code, !ready, upcoming()))),
+      !whose() && waiting() && button('Avisar al anfitrión', send, true, { disabled: !ready }),
+      whose() && button('Recordar que quedan rondas', send, true),
+      button('Activar notificaciones', ui.enableRoomNotifications, true)));
+  }
+  function deleteOnlineRoom(active = state) {
     const detail = active.meta.league
       ? 'Se borrarán la sala y sus rondas. Sus puntos se quitarán de la clasificación de la liga.'
       : 'Se borrarán la sala y sus rondas. Los invitados perderán el acceso.';
     ui.confirmAction('Eliminar sala', detail, () => act(() => cloud.deleteRoom(active), () => {
-      const recent = (read('online-recent-rooms', []) || []).filter(item => item.code !== active.code);
-      write('online-recent-rooms', recent);
-      if (read('online-room', '') === active.code) write('online-room', recent[0]?.code || '');
-      menu();
-      notice('Sala eliminada.');
+      forgetRecentRoom(active.code, 'Sala eliminada.');
     }));
   }
   function syncRoomResults() {

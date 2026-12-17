@@ -40,6 +40,7 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
       delivered: player.host && round ? Object.keys(round.entries).filter(id => round.entries[id].final) : undefined,
       review: room.phase === 'review' && player.host ? score(room.config, round) : null,
       results: room.results, ranking: standings(room.results),
+      coordination: room.coordination || {},
       requests: Object.values(room.requests || {}).filter(item => player.host || item.requester === player.id),
       canTiebreak: room.phase === 'finished' && !room.tiebreak && tied(room)
     };
@@ -54,6 +55,8 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
     return remaining.length ? remaining : [...room.config.letters];
   }
   function next(room, now) {
+    for (const member of room.members) member.ready = member.host;
+    if (room.coordination) room.coordination.readySignals = {};
     const available = availableLetters(room);
     const letter = available[choose(available.length)];
     room.used.push(letter);
@@ -111,9 +114,26 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
         persist();
         return { deleted: true };
       case 'ready':
-        requireThat(room.phase === 'lobby', 'La sala de espera está cerrada.');
+        requireThat(room.phase === 'lobby' || room.phase === 'results' ||
+          room.phase === 'finished' && !room.tiebreak && tied(room), 'La siguiente ronda aún no está disponible.');
         player.ready = input.ready === true;
         break;
+      case 'room-alert': {
+        requireThat(!room.solo, 'Los avisos están reservados para partidas multijugador.');
+        const alerts = room.coordination ??= {};
+        if (player.host) {
+          requireThat(room.phase !== 'finished' || !room.tiebreak && tied(room), 'La partida ya ha terminado.');
+          requireThat(!alerts.reminder || now - alerts.reminder >= 15000, 'Espera 15 segundos antes de volver a avisar.');
+          alerts.reminder = now;
+        } else {
+          requireThat(player.ready && (room.phase === 'lobby' || room.phase === 'results' ||
+            room.phase === 'finished' && !room.tiebreak && tied(room)), 'Marca primero que estás preparado.');
+          const signals = alerts.readySignals ??= {};
+          requireThat(!signals[player.id] || now - signals[player.id] >= 15000, 'Espera 15 segundos antes de volver a avisar.');
+          signals[player.id] = now;
+        }
+        break;
+      }
       case 'start':
         requireThat(player.host && room.phase === 'lobby', 'Solo puede empezar el anfitrión desde la sala de espera.', 403);
         requireThat(participants(room).length >= (room.solo ? 1 : 2), 'Todavía faltan jugadores.');

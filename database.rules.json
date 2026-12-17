@@ -15,6 +15,9 @@
       "roundChallenges": {
         ".read": "auth != null"
       },
+      "roundCoordination": {
+        ".read": "auth != null"
+      },
       "rooms": {
         "$room": {
           ".write": "auth != null && root.child('stopV1').child('rooms').child($room).child('meta').child('host').val() == auth.uid && data.exists() && !newData.exists() && (root.child('stopV1').child('rooms').child($room).child('meta').child('league').val() == '' || !newData.parent().parent().child('leagues').child(root.child('stopV1').child('rooms').child($room).child('meta').child('league').val()).child('matches').child($room).exists())",
@@ -90,6 +93,29 @@
               },
               "$other": {
                 ".validate": false
+              }
+            }
+          },
+          "coordination": {
+            ".read": "auth != null && root.child('stopV1').child('rooms').child($room).child('members').child(auth.uid).exists()",
+            "reminder": {
+              ".write": "auth != null && root.child('stopV1').child('rooms').child($room).child('meta').child('host').val() == auth.uid && auth != null && root.child('stopV1').child('rooms').child($room).child('members').child(auth.uid).exists() && now < root.child('stopV1').child('rooms').child($room).child('meta').child('expiresAt').val() && newData.exists()",
+              ".validate": "newData.isNumber() && newData.val() == now && (!data.exists() || now >= data.val() + 15000)"
+            },
+            "readiness": {
+              "$round": {
+                "$uid": {
+                  ".write": "auth != null && root.child('stopV1').child('rooms').child($room).child('members').child(auth.uid).exists() && now < root.child('stopV1').child('rooms').child($room).child('meta').child('expiresAt').val() && auth.uid == $uid && $round.matches(/^(0[1-9]|1[0-9]|2[0-8])$/) && !root.child('stopV1').child('rooms').child($room).child('rounds').child($round).exists() && newData.exists()",
+                  ".validate": "newData.isBoolean()"
+                }
+              }
+            },
+            "signals": {
+              "$round": {
+                "$uid": {
+                  ".write": "auth != null && root.child('stopV1').child('rooms').child($room).child('members').child(auth.uid).exists() && now < root.child('stopV1').child('rooms').child($room).child('meta').child('expiresAt').val() && auth.uid == $uid && !(auth != null && root.child('stopV1').child('rooms').child($room).child('meta').child('host').val() == auth.uid) && $round.matches(/^(0[1-9]|1[0-9]|2[0-8])$/) && !root.child('stopV1').child('rooms').child($room).child('rounds').child($round).exists() && (($round == '01' && root.child('stopV1').child('rooms').child($room).child('members').child($uid).child('ready').val() == true) || root.child('stopV1').child('rooms').child($room).child('coordination/readiness').child($round).child($uid).val() == true) && newData.exists()",
+                  ".validate": "newData.isNumber() && newData.val() == now && (!data.exists() || now >= data.val() + 15000)"
+                }
               }
             }
           },

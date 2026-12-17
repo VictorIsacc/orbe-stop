@@ -2,16 +2,22 @@ package com.orbe.stop;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.content.res.ColorStateList;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
 import android.text.InputType;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -416,6 +422,25 @@ public final class MainActivity extends Activity {
         final Uri allowed = Uri.parse(address);
         browser.setWebChromeClient(new android.webkit.WebChromeClient() {
             @Override public boolean onJsPrompt(WebView view, String url, String message, String value, android.webkit.JsPromptResult result) {
+                Uri source = Uri.parse(url);
+                boolean inGame = "http".equals(source.getScheme()) && allowed.getEncodedAuthority().equals(source.getEncodedAuthority())
+                    && source.getEncodedPath() != null && source.getEncodedPath().startsWith(LocalServer.PATH);
+                if (inGame && "orbe-stop:notification-permission".equals(message)) {
+                    NotificationManager manager = getSystemService(NotificationManager.class);
+                    if (manager.areNotificationsEnabled()) result.confirm("ok");
+                    else if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, 11);
+                        result.confirm("requested");
+                    } else result.confirm("disabled");
+                    return true;
+                }
+                if (inGame && "orbe-stop:room-notification".equals(message)) {
+                    try {
+                        roomNotification(new JSONObject(value));
+                        result.confirm("ok");
+                    } catch (org.json.JSONException | SecurityException error) { result.cancel(); }
+                    return true;
+                }
                 if (host && url.startsWith(HOME) && "orbe-stop:share-local".equals(message)) {
                     try {
                         shareLocalLink(value);
@@ -463,6 +488,23 @@ public final class MainActivity extends Activity {
         });
         root.addView(browser, new LinearLayout.LayoutParams(-1, 0, 1));
         browser.loadUrl(address);
+    }
+
+    private void roomNotification(JSONObject data) {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (!manager.areNotificationsEnabled()) return;
+        String title = data.optString("title");
+        String body = data.optString("body");
+        if (title.isEmpty() || title.length() > 80 || body.isEmpty()) return;
+        body = body.substring(0, Math.min(body.length(), 300));
+        boolean silent = data.optBoolean("silent", true);
+        String channel = silent ? "stop-room-silent" : "stop-room";
+        manager.createNotificationChannel(new NotificationChannel(channel, silent ? "Avisos silenciosos de STOP" : "Avisos de partida",
+            silent ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_DEFAULT));
+        Intent launch = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent open = PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE);
+        manager.notify(1, new Notification.Builder(this, channel).setSmallIcon(R.drawable.stop_icon)
+            .setContentTitle(title).setContentText(body).setContentIntent(open).setAutoCancel(true).build());
     }
 
     private static boolean allowedCloud(WebResourceRequest request) {

@@ -175,6 +175,16 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return challengesAvailable;
   }
+  let coordinationAvailable = false, checkCoordinationAfter = 0;
+  async function supportsCoordination() {
+    if (coordinationAvailable || time() < checkCoordinationAfter) return coordinationAvailable;
+    try { await access('roundCoordination'); coordinationAvailable = true; }
+    catch (error) {
+      if (![401, 403].includes(error.status)) throw error;
+      checkCoordinationAfter = time() + 10000;
+    }
+    return coordinationAvailable;
+  }
   async function watchBranch(code, branch, onChange, signal) {
     const url = await databaseUrl(roomPath(code) + '/' + branch);
     const response = await http(url, {
@@ -240,9 +250,9 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
   }
   async function room(code) {
     const path = roomPath(code);
-    const [meta, members, rounds, stops, published, enhanced, canRevise, management] = await Promise.all(
+    const [meta, members, rounds, stops, published, enhanced, canRevise, management, canCoordinate] = await Promise.all(
       ['meta','members','rounds','stops','results'].map(branch => access(path + '/' + branch))
-        .concat(supportsTimedRounds(), supportsResultReview(), supportsManagement())
+        .concat(supportsTimedRounds(), supportsResultReview(), supportsManagement(), supportsCoordination())
     );
     check(meta, 'No se encuentra la partida.');
     const order = Object.keys(rounds || {}).sort();
@@ -252,7 +262,8 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
       .map(([,value]) => JSON.parse(value.payload));
     const round = rounds?.[current];
     let attempt, attempts, deliveries, earlyReview, letter, requests = [], canRequest = false;
-    const tasks = [];
+    let coordination = {};
+    const tasks = canCoordinate ? [access(path + '/coordination').then(value => { coordination = value || {}; })] : [];
     if (results.length) tasks.push(supportsChallenges().then(async supported => {
       if (!supported) return;
       const host = meta.host === who.uid;
@@ -287,11 +298,20 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     }
     return { code, uid: who.uid, meta, members: members || {}, rounds: rounds || {}, stops: stops || {},
       current, round: letter ? { ...round, letter } : round, own, enhanced, attempt, attempts, deliveries, earlyReview,
-      results, published: published?.[current] != null, ranking: standings(results), canRevise, management, canRequest, requests };
+      results, published: published?.[current] != null, ranking: standings(results), canRevise, management, canRequest, requests,
+      canCoordinate, coordination };
   }
-  async function ready(code, ready) {
+  async function ready(code, ready, upcoming) {
     const who = await authenticate();
-    await access(roomPath(code) + '/members/' + who.uid + '/ready', 'PUT', !!ready);
+    const branch = upcoming && upcoming !== '01' ? 'coordination/readiness/' + upcoming + '/' + who.uid : 'members/' + who.uid + '/ready';
+    await access(roomPath(code) + '/' + branch, 'PUT', !!ready);
+  }
+  async function roomAlert(state, upcoming) {
+    const host = state.uid === state.meta.host;
+    const branch = host ? 'reminder' : 'signals/' + upcoming + '/' + state.uid;
+    const last = host ? state.coordination.reminder : state.coordination.signals?.[upcoming]?.[state.uid];
+    check(!last || time() - last >= 15000, 'Espera 15 segundos antes de volver a avisar.');
+    await access(roomPath(state.code) + '/coordination/' + branch, 'PUT', serverTime);
   }
   async function schedule(state, data) {
     const previous = state.current ? Number(state.current) : 0;
@@ -349,6 +369,11 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
       }
     }
     await access(room, 'DELETE');
+  }
+  async function roomOwner(code) {
+    const meta = await access(roomPath(code) + '/meta');
+    const who = await authenticate();
+    return { code, uid: who.uid, meta, management: await supportsManagement() };
   }
   async function startAttempt(state) {
     check(state.round.seconds && state.attempt == null && !state.earlyReview, 'El turno ya ha empezado o la ronda está cerrada.');
@@ -495,6 +520,7 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
   return { createRoom, joinRoom, room,
     watchRounds: (code, callback, signal) => watchBranch(code, 'rounds', callback, signal),
     watchStops: (code, callback, signal) => watchBranch(code, 'stops', callback, signal),
-    ready, schedule, reroll, deleteRoom, startAttempt, openReview, submit, review, publish, revise, requestReview, rejectReview,
+    watchCoordination: (code, callback, signal) => watchBranch(code, 'coordination', callback, signal),
+    ready, roomAlert, schedule, reroll, deleteRoom, roomOwner, startAttempt, openReview, submit, review, publish, revise, requestReview, rejectReview,
     linkResult, createLeague, joinLeague, league, archiveLeague };
 }

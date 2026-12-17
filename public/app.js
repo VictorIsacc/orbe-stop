@@ -1,9 +1,9 @@
 import { alphabet, categories, defaults, displayLetter, rouletteLetter } from './game.js?v=0.2.8';
-import { read, transport, write } from './transport.js?v=0.2.11';
+import { read, transport, write } from './transport.js?v=0.2.17';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
-import { onlineInterface } from './online-ui.js?v=0.2.16';
-import { invitationCredit, whatsappURL } from './cloud.js?v=0.2.13';
+import { onlineInterface } from './online-ui.js?v=0.2.17';
+import { invitationCredit, whatsappURL } from './cloud.js?v=0.2.17';
 import { playCountdown, playDelivery } from './sounds.js';
 import { localInvitationTarget, localShareLink } from './lan-invite.js';
 
@@ -12,8 +12,8 @@ const main = $('main');
 const dialog = $('dialog');
 const brandAlt = 'Orbe Technology Company, by Vigabar®';
 const brandLogo = './assets/orbe-wordmark.webp';
-const appVersion = '0.2.16';
-const releaseDate = '14 de diciembre de 2026';
+const appVersion = '0.2.17';
+const releaseDate = '17 de diciembre de 2026';
 const welcomeDuration = 5000;
 const prefs = { theme: 'auto', zoom: '100', sound: true, ...read('prefs', {}) };
 const params = new URL(location.href).searchParams;
@@ -70,6 +70,46 @@ function deliveryNotice(names) {
   notice(names.join(', ') + (names.length === 1 ? ' ha entregado sus respuestas.' : ' han entregado sus respuestas.'), 'Respuestas recibidas');
   if (!prefs.sound || sound?.state !== 'running' || sound.currentTime < deliverySoundUntil) return;
   deliverySoundUntil = playDelivery(sound);
+}
+async function enableRoomNotifications() {
+  if (android) {
+    const result = prompt('orbe-stop:notification-permission', '');
+    notice(result === 'ok' ? 'Notificaciones de STOP activadas.' :
+      result === 'requested' ? 'Permite las notificaciones de STOP cuando Android te lo pregunte.' :
+        'Puedes activar las notificaciones de STOP desde los ajustes de Android.');
+    return;
+  }
+  if (!window.isSecureContext || !('Notification' in window) || !('serviceWorker' in navigator)) {
+    return notice('Las notificaciones del sistema necesitan abrir STOP por HTTPS en un navegador compatible.');
+  }
+  const permission = await Notification.requestPermission();
+  notice(permission === 'granted' ? 'Notificaciones de STOP activadas.' : 'Puedes permitir las notificaciones desde los ajustes del navegador.');
+}
+function roomNotification(title, body) {
+  notice(body, title);
+  if (prefs.sound && sound?.state === 'running' && (!document.hidden ||
+      !android && (!('Notification' in window) || Notification.permission !== 'granted')) && sound.currentTime >= deliverySoundUntil) {
+    deliverySoundUntil = playDelivery(sound);
+  }
+  const silent = !prefs.sound || !document.hidden;
+  if (android) {
+    prompt('orbe-stop:room-notification', JSON.stringify({ title, body, silent }));
+  } else if ('Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker.getRegistration().then(registration => registration?.showNotification(title, {
+      body, silent, icon: './assets/icon-192.png', tag: 'stop-room-alert'
+    })).catch(() => {});
+  }
+}
+function receiveRoomAlerts(host, before, after, name) {
+  const recent = now => now && Date.now() - now < 90000;
+  if (host) {
+    const arrivals = Object.entries(after?.readySignals || {}).filter(([id, at]) => recent(at) && at !== before?.readySignals?.[id]);
+    if (arrivals.length) roomNotification('Jugadores preparados',
+      arrivals.map(([id]) => name(id) || 'Un jugador').join(', ') +
+      (arrivals.length === 1 ? ' ha avisado de que está preparado.' : ' han avisado de que están preparados.'));
+  } else if (recent(after?.reminder) && after.reminder !== before?.reminder) {
+    roomNotification('Aviso del anfitrión', 'Aún quedan rondas por jugar. Abre tu sala de STOP para continuar.');
+  }
 }
 function stopAnnouncement(name) {
   const signal = el('dialog', { className: 'stop-overlay', oncancel: event => event.preventDefault() },
@@ -218,6 +258,9 @@ function instructions() {
     section('Prepara la partida',
       'Al crear la sala elige las categorías y el sistema de puntuación. En red local también puedes elegir el número de rondas, el tiempo y las letras permitidas.',
       'En Ajustes puedes cambiar el tema, ampliar el texto y activar o silenciar los avisos.'),
+    section('Preparación y recordatorios',
+      'Antes de cada ronda, marca «Estoy preparado». Si quieres, pulsa «Avisar al anfitrión» para llamar su atención. El anfitrión puede usar «Recordar que quedan rondas» para avisar a los jugadores.',
+      'Pulsa «Activar notificaciones» en la sala y concede permiso para que los avisos aparezcan también en la barra del sistema. Mantén STOP abierto y conectado a la sala para recibirlos.'),
     section('Cómo usar las configuraciones favoritas',
       '1. Abre «Crear partida» y elige las categorías, la puntuación y los demás ajustes. Si juegas por Internet, también se guarda si has elegido «En directo» o «Con plazo».',
       '2. Pulsa «Guardar como favorita», escribe un nombre, como «Foro con plazo», y pulsa «Guardar». Puedes hacerlo antes de crear la sala.',
@@ -364,6 +407,8 @@ function joinForm(initial = '') {
 }
 function adopt(next, started) {
   offset = next.now - Math.round((started + Date.now()) / 2);
+  if (state?.code === next.code) receiveRoomAlerts(next.me.host, state.coordination, next.coordination,
+    id => next.members.find(player => player.id === id)?.name);
   if (next.me.host && state?.code === next.code && state.round?.id === next.round?.id && next.round) {
     const arrivals = (next.delivered || []).filter(id => id !== next.me.id && !state.delivered?.includes(id));
     deliveryNotice(arrivals.map(id => next.members.find(player => player.id === id)?.name || 'Un jugador'));
@@ -449,7 +494,8 @@ function renderRoom(force = false) {
   if (!state) return;
   const showingResults = state.phase === 'results' || state.phase === 'finished';
   const versions = state.results.map(result => result.revision || 0).join(',');
-  const key = [state.code, state.phase, state.round?.id, JSON.stringify(state.review), showingResults ? versions : ''].join('|');
+  const readiness = showingResults ? state.members.map(player => player.id + ':' + player.ready).join(',') : '';
+  const key = [state.code, state.phase, state.round?.id, JSON.stringify(state.review), showingResults ? versions : '', readiness].join('|');
   if (!force && rendered === key) {
     if (state.phase === 'round') updateClock();
     syncLocalRounds();
@@ -457,6 +503,7 @@ function renderRoom(force = false) {
       $('members')?.replaceWith(memberList());
       const member = state.members.find(player => player.id === state.me.id);
       if ($('ready')) $('ready').textContent = member.ready ? 'Marcar como no preparado' : 'Estoy preparado';
+      if ($('lan-ready-alert')) $('lan-ready-alert').disabled = !member.ready;
     }
     return;
   }
@@ -469,6 +516,14 @@ function renderRoom(force = false) {
   syncLocalRounds();
   if (state.me.host && !state.solo) main.append(bar(button('Eliminar sala', () =>
     confirmAction('Eliminar sala', 'Se borrarán las rondas guardadas en esta sala. Los invitados perderán el acceso.', () => command('delete')), true)));
+  if (!state.solo && !showingResults && state.phase !== 'lobby') main.append(lanRoomAlerts(false));
+}
+function lanRoomAlerts(waiting) {
+  const self = state.members.find(player => player.id === state.me.id);
+  const send = async () => { if (await command('room-alert')) notice('Aviso enviado.'); };
+  return bar(state.me.host && button('Recordar que quedan rondas', send, true),
+    !state.me.host && waiting && button('Avisar al anfitrión', send, true, { id: 'lan-ready-alert', disabled: !self.ready }),
+    button('Activar notificaciones', enableRoomNotifications, true));
 }
 function memberList() {
   return el('ul', { id: 'members' }, state.members.map(player => el('li', {}, player.name,
@@ -501,7 +556,8 @@ function lobby() {
   const control = state.me.host ? button('Empezar partida', () => command('start')) :
     button(state.members.find(player => player.id === state.me.id).ready ? 'Marcar como no preparado' : 'Estoy preparado',
       () => command('ready', { ready: !state.members.find(player => player.id === state.me.id).ready }), false, { id: 'ready' });
-  main.replaceChildren(el('h1', {}, state.config.title), text('Sala de espera'), panel(el('h2', {}, 'Jugadores'), memberList(), bar(control, back())),
+  main.replaceChildren(el('h1', {}, state.config.title), text('Sala de espera'), panel(el('h2', {}, 'Jugadores'), memberList(), bar(control, back()),
+    !state.solo && lanRoomAlerts(true)),
     !state.solo ? panel(el('h2', {}, 'Invitar a jugadores'), text(['Código de sala ', el('strong', {}, state.code)]),
       addresses.length ? invitations : text('Conecta el servidor a la wifi para obtener una dirección IP para los invitados.')) : document.createTextNode(''));
 }
@@ -864,7 +920,7 @@ function resultButtons(item) {
 const onlineGame = onlineInterface({ el, button, panel, bar, fields, field, box, select, number, text, page: onlinePage,
   back, notice, copy, read, write, ranking, modal, dialog, resultButtons, answerKey, deliveryNotice, countdownWarning,
   lookupLink, editAnswer, syncLatest, syncPublished, syncReviewRequests, syncRoundGate, stopAnnouncement, pointsLabel, confirmAction,
-  favoriteControls, isOnlinePage: () => screen === 'online' });
+  favoriteControls, receiveRoomAlerts, enableRoomNotifications, isOnlinePage: () => screen === 'online' });
 function openOnline() { onlineGame.menu(); }
 function resultsView() {
   const finished = state.phase === 'finished', result = state.results.at(-1), item = record();
@@ -877,6 +933,11 @@ function resultsView() {
     panel(el('h2', {}, 'Respuestas · Ronda ' + result.number + ' · Letra ' + displayLetter(result.letter)), el('div', { id: 'lan-latest-result' })),
     el('div', { id: 'lan-prior-rounds' }),
     resultButtons(item),
+    !state.solo && (!finished || state.canTiebreak) && panel(el('h2', {}, 'Preparación de la siguiente ronda'),
+      memberList(),
+      !state.me.host && button(state.members.find(player => player.id === state.me.id).ready ? 'Marcar como no preparado' : 'Estoy preparado',
+        () => command('ready', { ready: !state.members.find(player => player.id === state.me.id).ready })),
+      lanRoomAlerts(true)),
     el('p', { id: 'lan-next-round-hint', hidden: true, role: 'status' }, 'Resuelve las solicitudes de revisión pendientes antes de abrir otra ronda.'),
     bar(state.me.host && (!finished || state.canTiebreak) && button(finished ? 'Jugar desempate' : 'Siguiente ronda', () => command('next'),
       false, { id: 'lan-next-round' }),

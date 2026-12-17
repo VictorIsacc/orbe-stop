@@ -48,12 +48,18 @@ const liveLobby = "(" + meta + ".child('mode').val() == 'deferred' || !" + R + "
 const futureSubmission = "newData.parent().parent().child('inputs').child($round).child(auth.uid)";
 const categories = { '.validate': "newData.hasChild('0')", '$index': { '.validate': boundedIndex + ' && ' + str(40, 1) } };
 const scorePrefs = { unique: integer(0, 100), duplicate: integer(0, 100), invalid: integer(0, 100) };
+const activeMember = member + ' && now < ' + meta + ".child('expiresAt').val()";
+const waitingForRound = roundId + ' && !' + round + '.exists()';
+const alertTime = timestamp + ' && (!data.exists() || now >= data.val() + 15000)';
+const playerIsReady = "(($round == '01' && " + R + ".child('members').child($uid).child('ready').val() == true) || "
+  + R + ".child('coordination/readiness').child($round).child($uid).val() == true)";
 
 export const rules = { rules: { '.read': false, '.write': false, stopV1: {
   timedRounds: { '.read': authenticated },
   resultReview: { '.read': authenticated },
   roomManagement: { '.read': authenticated },
   roundChallenges: { '.read': authenticated },
+  roundCoordination: { '.read': authenticated },
   rooms: { '$room': {
     '.write': roomHost + " && data.exists() && !newData.exists() && (" + meta + ".child('league').val() == '' || "
       + "!newData.parent().parent().child('leagues').child(" + meta + ".child('league').val()).child('matches').child($room).exists())",
@@ -84,6 +90,22 @@ export const rules = { rules: { '.read': false, '.write': false, stopV1: {
           ready: 'newData.isBoolean()'
         })
       }
+    },
+    coordination: {
+      '.read': member,
+      reminder: {
+        '.write': roomHost + ' && ' + activeMember + ' && newData.exists()',
+        '.validate': alertTime
+      },
+      readiness: { '$round': { '$uid': {
+        '.write': activeMember + ' && auth.uid == $uid && ' + waitingForRound + ' && newData.exists()',
+        '.validate': 'newData.isBoolean()'
+      } } },
+      signals: { '$round': { '$uid': {
+        '.write': activeMember + ' && auth.uid == $uid && !(' + roomHost + ') && ' + waitingForRound
+          + ' && ' + playerIsReady + ' && newData.exists()',
+        '.validate': alertTime
+      } } }
     },
     rounds: {
       '.read': member,
