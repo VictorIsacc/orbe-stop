@@ -299,13 +299,14 @@ function instructions() {
     bar(back()));
 }
 function downloadAndroid() {
-  const file = 'https://victorisacc.github.io/orbe-stop/descargas/STOP-Android.apk?v=' + appVersion;
+  const filename = 'STOP-Android-v' + appVersion + '.apk';
+  const file = 'https://victorisacc.github.io/orbe-stop/descargas/' + filename;
   page('STOP para Android', 'Instalador firmado · ' + appVersion,
     panel(el('h2', {}, 'Instalar el APK'), el('ol', {},
       el('li', {}, 'Descarga el archivo desde esta página y ábrelo en el móvil Android.'),
       el('li', {}, 'Si Android lo solicita, abre Ajustes y activa «Permitir desde esta fuente» para el navegador o gestor desde el que abriste el archivo. Vuelve al instalador y confirma.'),
       el('li', {}, 'Puedes retirar ese permiso en Ajustes después de instalar STOP.')),
-    bar(el('a', { href: file, download: 'STOP-Android.apk', className: 'local-invite-link' }, 'Descargar STOP-Android.apk'),
+    bar(el('a', { href: file, download: filename, className: 'local-invite-link' }, 'Descargar ' + filename),
       el('a', { href: 'https://support.google.com/pixelphone/answer/7391672?hl=es', target: '_blank', rel: 'noopener noreferrer' }, 'Ayuda de Android'))),
     panel(el('h2', {}, 'Jugar en red local'),
       el('ol', {}, el('li', {}, 'Conectad los dispositivos a la misma wifi.'),
