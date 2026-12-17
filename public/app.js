@@ -1,10 +1,10 @@
 import { alphabet, categories, defaults, displayLetter, rouletteLetter } from './game.js?v=0.2.8';
-import { read, transport, write } from './transport.js?v=0.2.18';
+import { read, transport, write } from './transport.js?v=0.2.19';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
-import { onlineInterface } from './online-ui.js?v=0.2.18';
-import { invitationCredit, whatsappURL } from './cloud.js?v=0.2.18';
-import { playCountdown, playDelivery } from './sounds.js';
+import { onlineInterface } from './online-ui.js?v=0.2.19';
+import { invitationCredit, whatsappURL } from './cloud.js?v=0.2.19';
+import { playCountdown, playDelivery, playRoomAlert } from './sounds.js?v=0.2.19';
 import { localInvitationTarget, localShareLink } from './lan-invite.js';
 
 const $ = id => document.getElementById(id);
@@ -12,7 +12,7 @@ const main = $('main');
 const dialog = $('dialog');
 const brandAlt = 'Orbe Technology Company, by Vigabar®';
 const brandLogo = './assets/orbe-wordmark.webp';
-const appVersion = '0.2.18';
+const appVersion = '0.2.19';
 const releaseDate = '17 de diciembre de 2026';
 const welcomeDuration = 5000;
 const prefs = { theme: 'auto', zoom: '100', sound: true, ...read('prefs', {}) };
@@ -90,7 +90,7 @@ function roomNotification(title, body, announceNextRound = false) {
   notice(body, title);
   if (prefs.sound && sound?.state === 'running' && (!document.hidden ||
       !android && (!('Notification' in window) || Notification.permission !== 'granted')) && sound.currentTime >= deliverySoundUntil) {
-    deliverySoundUntil = playDelivery(sound);
+    deliverySoundUntil = playRoomAlert(sound);
     if (announceNextRound) {
       void nextRoundVoice?.then(buffer => {
         if (!buffer || !prefs.sound || document.hidden || sound.state !== 'running') return;

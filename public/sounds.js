@@ -21,6 +21,11 @@ export function playDelivery(context, start = context.currentTime) {
   return tone(context, 990, start + 1.29, .55, .28);
 }
 
+export function playRoomAlert(context, start = context.currentTime) {
+  for (const delay of [0, .28, .56]) tone(context, 795, start + delay, .18, .24);
+  return start + .74;
+}
+
 export function playCountdown(context, seconds, start = context.currentTime) {
   return tone(context, seconds === 1 ? 880 : 620, start, seconds === 1 ? .4 : .26, .21);
 }
