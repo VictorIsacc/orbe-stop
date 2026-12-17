@@ -1,9 +1,9 @@
 import { alphabet, categories, defaults, displayLetter, rouletteLetter } from './game.js?v=0.2.8';
-import { read, transport, write } from './transport.js?v=0.2.17';
+import { read, transport, write } from './transport.js?v=0.2.18';
 import { drawQr } from './qr.js';
 import { recognized, similar } from './words.js';
-import { onlineInterface } from './online-ui.js?v=0.2.17';
-import { invitationCredit, whatsappURL } from './cloud.js?v=0.2.17';
+import { onlineInterface } from './online-ui.js?v=0.2.18';
+import { invitationCredit, whatsappURL } from './cloud.js?v=0.2.18';
 import { playCountdown, playDelivery } from './sounds.js';
 import { localInvitationTarget, localShareLink } from './lan-invite.js';
 
@@ -12,7 +12,7 @@ const main = $('main');
 const dialog = $('dialog');
 const brandAlt = 'Orbe Technology Company, by Vigabar®';
 const brandLogo = './assets/orbe-wordmark.webp';
-const appVersion = '0.2.17';
+const appVersion = '0.2.18';
 const releaseDate = '17 de diciembre de 2026';
 const welcomeDuration = 5000;
 const prefs = { theme: 'auto', zoom: '100', sound: true, ...read('prefs', {}) };
@@ -28,6 +28,7 @@ let mode = 'local', client = transport(mode), urls = [];
 let session, state, screen, rendered, revision = 0, offset = 0;
 let sending = false, polling = false, online = true, timer, toast, sound;
 let warningClock, warningSecond, deliverySoundUntil = 0, previewSoundUntil = 0, stopVoice, redrawUntil = 0;
+let nextRoundVoice;
 let memoryDraft;
 function el(tag, props = {}, ...items) {
   const node = document.createElement(tag);
@@ -85,11 +86,23 @@ async function enableRoomNotifications() {
   const permission = await Notification.requestPermission();
   notice(permission === 'granted' ? 'Notificaciones de STOP activadas.' : 'Puedes permitir las notificaciones desde los ajustes del navegador.');
 }
-function roomNotification(title, body) {
+function roomNotification(title, body, announceNextRound = false) {
   notice(body, title);
   if (prefs.sound && sound?.state === 'running' && (!document.hidden ||
       !android && (!('Notification' in window) || Notification.permission !== 'granted')) && sound.currentTime >= deliverySoundUntil) {
     deliverySoundUntil = playDelivery(sound);
+    if (announceNextRound) {
+      void nextRoundVoice?.then(buffer => {
+        if (!buffer || !prefs.sound || document.hidden || sound.state !== 'running') return;
+        const voice = sound.createBufferSource();
+        voice.buffer = buffer;
+        voice.playbackRate.value = 1.25;
+        voice.connect(sound.destination);
+        const start = Math.max(sound.currentTime, deliverySoundUntil) + .1;
+        deliverySoundUntil = start + buffer.duration / voice.playbackRate.value;
+        voice.start(start);
+      });
+    }
   }
   const silent = !prefs.sound || !document.hidden;
   if (android) {
@@ -100,7 +113,7 @@ function roomNotification(title, body) {
     })).catch(() => {});
   }
 }
-function receiveRoomAlerts(host, before, after, name) {
+function receiveRoomAlerts(host, before, after, name, waitingForMe) {
   const recent = now => now && Date.now() - now < 90000;
   if (host) {
     const arrivals = Object.entries(after?.readySignals || {}).filter(([id, at]) => recent(at) && at !== before?.readySignals?.[id]);
@@ -108,7 +121,9 @@ function receiveRoomAlerts(host, before, after, name) {
       arrivals.map(([id]) => name(id) || 'Un jugador').join(', ') +
       (arrivals.length === 1 ? ' ha avisado de que está preparado.' : ' han avisado de que están preparados.'));
   } else if (recent(after?.reminder) && after.reminder !== before?.reminder) {
-    roomNotification('Aviso del anfitrión', 'Aún quedan rondas por jugar. Abre tu sala de STOP para continuar.');
+    roomNotification('Aviso del anfitrión', waitingForMe
+      ? 'Va a comenzar la siguiente ronda. Por favor, pulsa «Estoy preparado».'
+      : 'Aún quedan rondas por jugar. Abre tu sala de STOP para continuar.', waitingForMe);
   }
 }
 function stopAnnouncement(name) {
@@ -259,7 +274,7 @@ function instructions() {
       'Al crear la sala elige las categorías y el sistema de puntuación. En red local también puedes elegir el número de rondas, el tiempo y las letras permitidas.',
       'En Ajustes puedes cambiar el tema, ampliar el texto y activar o silenciar los avisos.'),
     section('Preparación y recordatorios',
-      'Antes de cada ronda, marca «Estoy preparado». Si quieres, pulsa «Avisar al anfitrión» para llamar su atención. El anfitrión puede usar «Recordar que quedan rondas» para avisar a los jugadores.',
+      'Entre rondas, cada invitado debe volver a marcar «Estoy preparado». El anfitrión verá quién falta y podrá enviar un recordatorio por voz. «Avisar al anfitrión» envía un aviso, y la preparación se confirma con su propio botón.',
       'Pulsa «Activar notificaciones» en la sala y concede permiso para que los avisos aparezcan también en la barra del sistema. Mantén STOP abierto y conectado a la sala para recibirlos.'),
     section('Cómo usar las configuraciones favoritas',
       '1. Abre «Crear partida» y elige las categorías, la puntuación y los demás ajustes. Si juegas por Internet, también se guarda si has elegido «En directo» o «Con plazo».',
@@ -408,7 +423,8 @@ function joinForm(initial = '') {
 function adopt(next, started) {
   offset = next.now - Math.round((started + Date.now()) / 2);
   if (state?.code === next.code) receiveRoomAlerts(next.me.host, state.coordination, next.coordination,
-    id => next.members.find(player => player.id === id)?.name);
+    id => next.members.find(player => player.id === id)?.name,
+    (next.phase === 'results' || next.canTiebreak) && !next.members.find(player => player.id === next.me.id)?.ready);
   if (next.me.host && state?.code === next.code && state.round?.id === next.round?.id && next.round) {
     const arrivals = (next.delivered || []).filter(id => id !== next.me.id && !state.delivered?.includes(id));
     deliveryNotice(arrivals.map(id => next.members.find(player => player.id === id)?.name || 'Un jugador'));
@@ -623,6 +639,8 @@ async function activateSound() {
   sound ??= new Audio();
   stopVoice ??= fetch('./assets/stop.wav?v=4').then(response => response.ok ? response.arrayBuffer() : null)
     .then(bytes => bytes && sound.decodeAudioData(bytes)).catch(() => null);
+  nextRoundVoice ??= fetch('./assets/siguiente-ronda.wav').then(response => response.ok ? response.arrayBuffer() : null)
+    .then(bytes => bytes && sound.decodeAudioData(bytes)).catch(() => null);
   if (sound.state !== 'running') await sound.resume();
 }
 function unlockSound() {
@@ -811,11 +829,13 @@ function syncReviewRequests(target, { requests, results, name, revise, reject })
   target.replaceChildren(panel(el('h2', {}, 'Solicitudes de revisión'),
     el('p', { role: 'status' }, pending.length === 1 ? '1 pendiente' : pending.length + ' pendientes'), cards));
 }
-function syncRoundGate(control, message, requests) {
+function syncRoundGate(control, message, requests, waiting = '') {
   if (!control || !message) return;
-  const pending = requests?.some(item => item.status === 'pending') ?? false;
-  control.disabled = pending;
-  message.hidden = !pending;
+  const reason = requests?.some(item => item.status === 'pending')
+    ? 'Resuelve las solicitudes de revisión pendientes antes de abrir otra ronda.' : waiting;
+  control.disabled = !!reason;
+  if (message.textContent !== reason) message.textContent = reason;
+  message.hidden = !reason;
 }
 function syncLocalRounds() {
   const showingResults = ['results', 'finished'].includes(state.phase);
@@ -828,7 +848,9 @@ function syncLocalRounds() {
   syncReviewRequests($('lan-review-requests'), { requests: options.requests, results: state.results,
     name: id => state.members.find(member => member.id === id)?.name || 'Jugador',
     revise: reviseLocal, reject: item => command('reject-review', { request: item.key }) });
-  syncRoundGate($('lan-next-round'), $('lan-next-round-hint'), options.requests);
+  const pending = state.members.filter(player => player.plays && !player.host && !player.ready);
+  syncRoundGate($('lan-next-round'), $('lan-next-round-hint'), options.requests,
+    pending.length ? 'Pendientes de marcar «Estoy preparado»: ' + pending.map(player => player.name).join(', ') : '');
 }
 function reviewView() {
   main.replaceChildren(el('h1', {}, state.me.host ? 'Revisar ronda ' + state.round.number : 'Ronda cerrada'),

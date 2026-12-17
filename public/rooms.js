@@ -221,6 +221,8 @@ export function createRooms({ initial = [], save = () => {}, clock = Date.now, c
         requireThat(player.host && (room.phase === 'results' || room.phase === 'finished' && !room.tiebreak && tied(room)), 'No se puede iniciar otra ronda.', 403);
         requireThat(!Object.values(room.requests || {}).some(item => item.status === 'pending'),
           'Resuelve las solicitudes de revisión pendientes antes de abrir otra ronda.', 409);
+        requireThat(participants(room).every(other => other.host || other.ready),
+          'Espera a que todos los jugadores marquen «Estoy preparado».', 409);
         if (room.phase === 'finished') room.tiebreak = true;
         next(room, now);
         break;

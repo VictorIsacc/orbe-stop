@@ -1,4 +1,4 @@
-import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, whatsappURL } from './cloud.js?v=0.2.17';
+import { allFinished, attemptDeadline, createCloud, inviteCode, inviteMessage, pendingReadiness, whatsappURL } from './cloud.js?v=0.2.18';
 import { alphabet, categories, correctionData, defaults, displayLetter, rouletteLetter, score } from './game.js?v=0.2.8';
 
 const personalDrawLength = 1400;
@@ -217,7 +217,8 @@ export function onlineInterface(ui, cloud = createCloud()) {
     if (next.canCoordinate && previous?.code === code) {
       const key = upcoming();
       const alerts = state => ({ reminder: state.coordination.reminder, readySignals: state.coordination.signals?.[key] });
-      ui.receiveRoomAlerts(whose(), alerts(previous), alerts(next), id => next.members[id]?.name);
+      ui.receiveRoomAlerts(whose(), alerts(previous), alerts(next), id => next.members[id]?.name,
+        !!next.current && waiting() && !playerReady(next.uid));
     }
     if (previous?.code !== code || previous.current !== next.current) redrawUntil = 0;
     else if (previous.round?.letter && next.round?.letter && previous.round.letter !== next.round.letter) {
@@ -448,7 +449,11 @@ export function onlineInterface(ui, cloud = createCloud()) {
       requests: state.requests, results: state.results, name: id => state.members[id]?.name || 'Jugador',
       revise, reject: item => act(() => cloud.rejectReview(state, item))
     });
-    ui.syncRoundGate(document.getElementById('online-next-round'), document.getElementById('online-next-round-hint'), state.requests);
+    const waitingForPlayers = !state.current ? '' : state.canCoordinate
+      ? pendingReadiness(state.members, state.meta.host, state.coordination?.readiness?.[upcoming()])
+      : 'Publica las reglas con preparación entre rondas.';
+    ui.syncRoundGate(document.getElementById('online-next-round'), document.getElementById('online-next-round-hint'),
+      state.requests, waitingForPlayers);
   }
   function roundForm() {
     const stored = read(roomKey(), null);

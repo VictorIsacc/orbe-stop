@@ -4,6 +4,43 @@ import { readFile } from 'node:fs/promises';
 import { createCloud, inviteCode, inviteMessage, whatsappURL } from '../public/cloud.js';
 import { rules } from '../tools/firebase-rules.mjs';
 
+test('cada ronda posterior espera una confirmación nueva de todos los invitados', async () => {
+  const code = 'a'.repeat(32);
+  const now = Date.now();
+  const scheduled = [];
+  let readiness;
+  const cloud = createCloud({
+    config: { apiKey: 'fixture', projectId: 'demo-test', databaseURL: 'https://db.example.test' },
+    storage: { getItem: () => JSON.stringify({ uid: 'host', token: 'test-token', expires: now + 120000 }) },
+    time: () => now,
+    http: async (target, options) => {
+      const { pathname } = new URL(target);
+      if (pathname.endsWith('/members.json')) return Response.json({ host: { name: 'Víctor' },
+        ana: { name: 'Ana', ready: true }, pablo: { name: 'Pablo', ready: true } });
+      if (pathname.includes('/coordination/readiness/')) return Response.json(readiness[pathname.split('/').at(-1)]);
+      if (pathname.endsWith('/timedRounds.json')) return Response.json(null);
+      assert.notEqual(options.method, 'GET');
+      scheduled.push(pathname);
+      return Response.json(null);
+    }
+  });
+  const data = { letter: 'G', seconds: 30, until: now + 60000 };
+  for (const [current, mode] of [['01', 'live'], ['02', 'deferred']]) {
+    const key = current === '01' ? '02.json' : '03.json';
+    const state = { code, uid: 'host', current, published: true, canCoordinate: true,
+      meta: { host: 'host', mode, expiresAt: now + 86400000 } };
+    readiness = { [key]: null };
+    const count = scheduled.length;
+    await assert.rejects(cloud.schedule(state, data), /Ana, Pablo/);
+    readiness[key] = { ana: true, pablo: false };
+    await assert.rejects(cloud.schedule(state, data), /Pablo/);
+    assert.equal(scheduled.length, count);
+    readiness[key].pablo = true;
+    await cloud.schedule(state, data);
+    assert.equal(scheduled.length, count + 1);
+  }
+});
+
 test('la versión publicable de reglas coincide con el esquema del cliente', async () => {
   const generated = JSON.parse(await readFile(new URL('../database.rules.json', import.meta.url), 'utf8'));
   assert.deepEqual(generated, rules);

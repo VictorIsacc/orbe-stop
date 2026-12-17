@@ -11,7 +11,8 @@ const prefix = '/orbe-stop/';
 const files = new Set(['index.html', 'style.css', 'app.js', 'game.js', 'rooms.js', 'transport.js',
   'online-ui.js', 'cloud.js', 'firebase-config.js', 'sounds.js', 'lan-invite.js',
   'qr.js', 'words.js', 'manifest.webmanifest', 'sw.js', 'assets/logo.svg', 'assets/icon-192.png', 'assets/icon-512.png',
-  'assets/icon-maskable.png', 'assets/apple-touch.png', 'assets/share.png', 'assets/orbe-symbol.webp', 'assets/orbe-seal.webp', 'assets/orbe-wordmark.webp', 'assets/stop.wav']);
+  'assets/icon-maskable.png', 'assets/apple-touch.png', 'assets/share.png', 'assets/orbe-symbol.webp', 'assets/orbe-seal.webp', 'assets/orbe-wordmark.webp',
+  'assets/stop.wav', 'assets/siguiente-ronda.wav']);
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.wav': 'audio/wav' };
 

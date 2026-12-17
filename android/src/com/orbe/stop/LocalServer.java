@@ -27,7 +27,8 @@ final class LocalServer implements AutoCloseable {
     static final String[] ASSETS = {
         "index.html", "style.css", "app.js", "game.js", "rooms.js", "transport.js", "qr.js",
         "words.js", "online-ui.js", "cloud.js", "firebase-config.js", "sounds.js", "lan-invite.js", "manifest.webmanifest", "sw.js", "assets/logo.svg", "assets/icon-192.png",
-        "assets/icon-512.png", "assets/icon-maskable.png", "assets/apple-touch.png", "assets/share.png", "assets/orbe-symbol.webp", "assets/orbe-seal.webp", "assets/orbe-wordmark.webp", "assets/stop.wav"
+        "assets/icon-512.png", "assets/icon-maskable.png", "assets/apple-touch.png", "assets/share.png", "assets/orbe-symbol.webp", "assets/orbe-seal.webp", "assets/orbe-wordmark.webp",
+        "assets/stop.wav", "assets/siguiente-ronda.wav"
     };
     private static final String JSON = "application/json; charset=utf-8";
     private final ServerSocket listener;

@@ -33,7 +33,7 @@ Las favoritas se guardan en el móvil. Al crear la partida aparecen las del tipo
 
 ## Preparación y recordatorios
 
-- Antes de cada ronda, el invitado puede marcar **Estoy preparado** y pulsar **Avisar al anfitrión**. El anfitrión ve los estados y recibe un aviso sonoro si tiene el sonido activado.
+- Entre rondas, todos los invitados deben volver a marcar **Estoy preparado**. El anfitrión ve quién falta y puede enviar un recordatorio por voz. Si ya estás preparado, puedes pulsar **Avisar al anfitrión** para llamar su atención.
 - El anfitrión puede pulsar **Recordar que quedan rondas** para avisar a los jugadores.
 - Usa **Activar notificaciones** y concede el permiso de Android para ver también los avisos en la barra del sistema. Mantén STOP abierto y conectado a la sala para recibirlos.
 

@@ -35,6 +35,7 @@
 
 ## Decisiones para retomar
 
+- STOP 0.2.18 bloquea la apertura de la segunda ronda y las siguientes hasta que todos los invitados se marquen preparados para esa ronda. En red local lo verifica el servidor y en línea lo comprueba el cliente anfitrión con una lectura nueva de Firebase antes de abrir. Se usan las reglas ya publicadas en 0.2.17. El recordatorio del anfitrión añade una locución femenina de España para los invitados que aún deben confirmar, con silencio al principio y al final. Las notificaciones del sistema mantienen su sonido habitual.
 - STOP 0.2.17 incorpora la preparación para cada ronda, recordatorios del anfitrión y avisos de invitados preparados. Los avisos del sistema requieren permiso y que STOP siga conectado. Las partidas por Internet requieren publicar las reglas 0.2.17 para usar estas opciones. El anfitrión puede eliminar salas desde «Salas recientes». Cualquier jugador puede quitar una entrada de su lista.
 
 - STOP 0.2.16 permite guardar, cargar y eliminar varias configuraciones favoritas con nombre. Se conservan en el dispositivo y se guardan por separado para Internet y red local. La favorita local de versiones anteriores sigue disponible.

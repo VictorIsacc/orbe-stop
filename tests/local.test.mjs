@@ -129,6 +129,7 @@ test('rectificar una ronda estratégica cambia la penalización sin alterar el t
   assert.equal(stopped.state.round.stoppedBy, state.me.id);
   assert.deepEqual(stopped.state.review.map(row => row.total), [0, 30, 30]);
   await host('publish', { round: first.id });
+  await Promise.all([ana('ready', { ready: true }), pablo('ready', { ready: true })]);
   const second = (await host('next')).state.round;
   now = second.starts;
   await host('draft', { round: second.id, revision: 1, values: ['Pamplona', ''] });
@@ -196,6 +197,12 @@ test('partida local con tres clientes, reconexión, STOP, caducidad y puntuació
   assert.deepEqual(published.state.ranking.map(row => row.total), [25, 15, 10]);
   await host('publish', { round: first.id }, 409);
   assert.equal((await ana('state')).state.results.length, 1);
+  assert.match((await host('next', {}, 409)).error, /Estoy preparado/);
+  await host('room-alert');
+  await ana('ready', { ready: true });
+  await ana('room-alert');
+  assert.match((await host('next', {}, 409)).error, /Estoy preparado/);
+  await pablo('ready', { ready: true });
   const second = (await host('next')).state.round;
   assert.equal(second.letter, 'P');
   now = second.starts;
@@ -209,6 +216,9 @@ test('partida local con tres clientes, reconexión, STOP, caducidad y puntuació
   assert.equal(final.state.phase, 'finished');
   assert.deepEqual(final.state.ranking.map(row => [row.total, row.place]), [[45, 1], [45, 1], [10, 3]]);
   assert.equal(final.state.canTiebreak, true);
+  await host('next', {}, 409);
+  await Promise.all([ana('ready', { ready: true }), pablo('ready', { ready: true })]);
+  assert.equal((await host('next')).state.round.number, 3);
 });
 
 test('guarda las salas y restaura el mismo anfitrión tras reiniciar', async () => {
@@ -312,6 +322,7 @@ test('solicitudes privadas de invitados y rectificación durante otra ronda', as
   assert.equal(rejected.results[0].revision, 0);
 
   await host('reject-review', { request: request.key });
+  await Promise.all([guest('ready', { ready: true }), other('ready', { ready: true })]);
   const second = (await host('next')).state.round;
   now = second.starts;
   await guest('draft', { round: second.id, revision: 1, values: ['París'] });

@@ -1,15 +1,17 @@
 param(
     [string]$Sdk = $env:ANDROID_SDK_ROOT,
-    [string]$Java = $env:JAVA_HOME
+    [string]$Java = $env:JAVA_HOME,
+    [int]$Platform = 35,
+    [string]$BuildToolsVersion = '35.0.0'
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Sdk -or -not $Java) { throw 'Indica -Sdk y -Java o configura ANDROID_SDK_ROOT y JAVA_HOME.' }
 $sdkPath = (Resolve-Path -LiteralPath $Sdk).Path
 $javaPath = (Resolve-Path -LiteralPath $Java).Path
-$androidJar = Join-Path $sdkPath 'platforms\android-35\android.jar'
-$buildTools = Join-Path $sdkPath 'build-tools\35.0.0'
+$androidJar = Join-Path $sdkPath "platforms\android-$Platform\android.jar"
+$buildTools = Join-Path $sdkPath "build-tools\$BuildToolsVersion"
 if (-not (Test-Path -LiteralPath $androidJar) -or -not (Test-Path -LiteralPath $buildTools)) {
-    throw 'Instala Android SDK Platform 35 y Android SDK Build-Tools 35.0.0.'
+    throw "Instala Android SDK Platform $Platform y Android SDK Build-Tools $BuildToolsVersion."
 }
 $env:JAVA_HOME = $javaPath
 $root = Split-Path $PSScriptRoot

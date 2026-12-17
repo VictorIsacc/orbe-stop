@@ -331,6 +331,14 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     check(Number.isInteger(seconds) && seconds >= 10 && seconds <= 300, 'La ronda debe durar de 10 a 300 segundos.');
     const key = roundKey(previous + 1);
     const path = roomPath(state.code);
+    if (previous) {
+      check(state.canCoordinate, 'Publica las reglas con preparación entre rondas.');
+      const [members, readiness] = await Promise.all([
+        access(path + '/members'), access(path + '/coordination/readiness/' + key)
+      ]);
+      const waiting = pendingReadiness(members, state.meta.host, readiness);
+      check(!waiting, waiting);
+    }
     if (state.meta.mode === 'deferred') {
       check(await supportsTimedRounds(true), 'Firebase aún no permite los turnos individuales. Comprueba las reglas publicadas y vuelve a abrir la ronda.');
       check(end - start >= seconds * 1000, 'El plazo general debe permitir completar todo el tiempo de juego.');
@@ -523,4 +531,11 @@ export function createCloud({ config = firebaseConfig, storage = globalThis.loca
     watchCoordination: (code, callback, signal) => watchBranch(code, 'coordination', callback, signal),
     ready, roomAlert, schedule, reroll, deleteRoom, roomOwner, startAttempt, openReview, submit, review, publish, revise, requestReview, rejectReview,
     linkResult, createLeague, joinLeague, league, archiveLeague };
+}
+
+export function pendingReadiness(members, host, readiness) {
+  const guests = Object.entries(members || {}).filter(([uid]) => uid !== host);
+  if (!guests.length) return 'Todavía falta que se una al menos un jugador.';
+  const names = guests.filter(([uid]) => readiness?.[uid] !== true).map(([, member]) => member.name);
+  return names.length ? 'Pendientes de marcar «Estoy preparado»: ' + names.join(', ') : '';
 }
