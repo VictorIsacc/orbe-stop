@@ -1,6 +1,6 @@
 const prefix = 'orbe-stop:' + new URL(self.registration.scope).pathname + ':';
-const cacheName = prefix + 'v27';
-const shell = ['./', './style.css?v=0.2.19', './app.js?v=0.2.19', './game.js?v=0.2.8', './game.js', './rooms.js?v=0.2.19', './transport.js?v=0.2.19', './qr.js', './words.js', './lan-invite.js',
+const cacheName = prefix + 'v28';
+const shell = ['./', './style.css?v=0.2.19', './app.js?v=0.2.20', './game.js?v=0.2.8', './game.js', './rooms.js?v=0.2.19', './transport.js?v=0.2.19', './qr.js', './words.js', './lan-invite.js',
   './online-ui.js?v=0.2.19', './cloud.js?v=0.2.19', './firebase-config.js', './sounds.js?v=0.2.19', './assets/stop.wav?v=4', './assets/siguiente-ronda.wav',
   './manifest.webmanifest', './assets/logo.svg', './assets/icon-192.png', './assets/icon-512.png',
   './assets/icon-maskable.png', './assets/apple-touch.png', './assets/share.png?v=0.2.19', './assets/orbe-symbol.webp', './assets/orbe-seal.webp', './assets/orbe-wordmark.webp'];

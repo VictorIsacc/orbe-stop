@@ -12,7 +12,7 @@ const main = $('main');
 const dialog = $('dialog');
 const brandAlt = 'Orbe Technology Company, by Vigabar®';
 const brandLogo = './assets/orbe-wordmark.webp';
-const appVersion = '0.2.19';
+const appVersion = '0.2.20';
 const releaseDate = '17 de diciembre de 2026';
 const welcomeDuration = 5000;
 const prefs = { theme: 'auto', zoom: '100', sound: true, ...read('prefs', {}) };
@@ -96,10 +96,9 @@ function roomNotification(title, body, announceNextRound = false) {
         if (!buffer || !prefs.sound || document.hidden || sound.state !== 'running') return;
         const voice = sound.createBufferSource();
         voice.buffer = buffer;
-        voice.playbackRate.value = 1.25;
         voice.connect(sound.destination);
         const start = Math.max(sound.currentTime, deliverySoundUntil) + .1;
-        deliverySoundUntil = start + buffer.duration / voice.playbackRate.value;
+        deliverySoundUntil = start + buffer.duration;
         voice.start(start);
       });
     }

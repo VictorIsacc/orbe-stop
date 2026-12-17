@@ -35,6 +35,7 @@
 
 ## Decisiones para retomar
 
+- STOP 0.2.20 usa la muestra de Elvira en español de España confirmada por Víctor. El WAV incluye un ritmo de locución de 1,25× conservando el tono, 2,2 s de silencio al inicio y 1 s al final. Se reproduce a su velocidad nativa, después de los tres pitidos.
 - STOP 0.2.19 cambia el aviso de sala a tres pitidos del mismo tono. La locución se reproduce a 1,25× con al menos 0,50 s de silencio al inicio y 0,60 s al final, medidos a esa velocidad. La PWA muestra y descarga el APK con su versión en el nombre del archivo.
 - STOP 0.2.18 bloquea la apertura de la segunda ronda y las siguientes hasta que todos los invitados se marquen preparados para esa ronda. En red local lo verifica el servidor y en línea lo comprueba el cliente anfitrión con una lectura nueva de Firebase antes de abrir. Se usan las reglas ya publicadas en 0.2.17. El recordatorio del anfitrión añade una locución femenina de España para los invitados que aún deben confirmar, con silencio al principio y al final. Las notificaciones del sistema mantienen su sonido habitual.
 - STOP 0.2.17 incorpora la preparación para cada ronda, recordatorios del anfitrión y avisos de invitados preparados. Los avisos del sistema requieren permiso y que STOP siga conectado. Las partidas por Internet requieren publicar las reglas 0.2.17 para usar estas opciones. El anfitrión puede eliminar salas desde «Salas recientes». Cualquier jugador puede quitar una entrada de su lista.
